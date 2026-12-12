@@ -11,7 +11,7 @@ import avin.io
 import avin.fs
 import avin.io.{ByteWriter, IoError, Reader}
 import avin.net.http
-import avin.net.http.{Response, Route, Router}
+import avin.net.http.{Handler, Response, ServerRequest}
 import avin.net.{TcpListener, TcpStream}
 import avin.process
 import avin.threads.{Atomic, Channel, scope, sleep, spawn, withDeadline, withTimeout}
@@ -623,15 +623,14 @@ toHttpBody() -> Result[unit, PgError]
   c.execute("insert into copy_http select g, 'r' || g from generate_series(1, 20000) g")?
   val expected = Collected()
   assertEq(c.copyOut("copy (select * from copy_http order by n) to stdout (format csv)", expected)?, long(20000))
-  val router = Router(
-    [
-      Route.get("/export", _ -> Response.stream(200, "text/csv", w ->
+  val handler: Handler = req ->
+    if req.method == "GET" && req.path == "/export" then
+      Response.stream(200, "text/csv", w ->
         val db = testConnection().get.ok.get
         _ = db.copyOut("copy (select * from copy_http order by n) to stdout (format csv)", w)
-        _ = db.close()))
-    ]
-  )
-  val server = http.serve("127.0.0.1", 0, router.handle).mapErr(e -> Io(e))?
+        _ = db.close())
+    else Response.text(404, "not found")
+  val server = http.serve("127.0.0.1", 0, handler).mapErr(e -> Io(e))?
   val got = http.get(s"http://127.0.0.1:${server.port()}/export")
   server.shutdown()
   got match

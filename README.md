@@ -377,8 +377,11 @@ _ = out.close()
 A handler streams a table to an HTTP client the same way, its `BodyWriter` being a `ByteWriter`:
 
 ```avin
-Route.get("/readings.csv", _ -> Response.stream(200, "text/csv", w ->
-  _ = db.copyOut("copy readings to stdout (format csv, header true)", w)))
+val handler: Handler = req ->
+  if req.method == "GET" && req.path == "/readings.csv" then
+    Response.stream(200, "text/csv", w ->
+      _ = db.copyOut("copy readings to stdout (format csv, header true)", w))
+  else Response.text(404, "not found")
 ```
 
 Anything else is a `ByteWriter` by one method; this one counts the lines it is given:
