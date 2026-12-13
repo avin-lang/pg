@@ -37,7 +37,7 @@ data ListenEvent
 // there is room again, so a slow consumer never makes the listener's memory grow. Where the
 // connection is lost, the listener says so with `Disconnected`, connects again with a backoff that
 // doubles from `minBackoff` to `maxBackoff`, LISTENs to its channels again and says `Reconnected`.
-class Listener(
+class Listener private (
   private val commands: Channel[ListenCommand],
   private val finished: Channel[unit],
   private val thread: Thread[unit],
