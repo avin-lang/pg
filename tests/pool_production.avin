@@ -14,7 +14,7 @@ import dev.avinlang.pg.{PgConfig, PgError, PgPool, PoolBusy, PoolTimedOut}
 // Whether `ready` answers true within `limit`, looking every ten milliseconds.
 private eventually(limit: Duration, ready: () -> bool) -> bool
   val end = monotonic() + limit
-  while !ready()
+  while not ready()
     if monotonic() >= end then return false
     sleep(millis(10))
   true
@@ -83,7 +83,7 @@ noThreadBlocked() -> Result[unit, PgError]
       s.spawn(() ->
         pg.connect(url) match
           Ok(c) ->
-            if c.isTls && c.queryValue[int]("select 1") == Ok(1) then _ = connected.add(1)
+            if c.isTls and c.queryValue[int]("select 1") == Ok(1) then _ = connected.add(1)
             _ = c.close()
           Err(e) -> fail(s"connect: $e")))
   assertEq(connected.load(), 50)

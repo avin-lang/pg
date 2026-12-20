@@ -164,16 +164,16 @@ class Connection(
   // the connection breaks it and answers the error it sent, `Server` with SQLSTATE `57P01` where an
   // administrator terminated it.
   waitForNotification(timeout: Duration) -> Result[Option[Notification], PgError]
-    if closed || broken then return Err(Closed)
+    if closed or broken then return Err(Closed)
     val deadline = monotonic() + timeout
     while true
-      if !readable()
+      if not readable()
         val left = deadline - monotonic()
         if left.micros <= 0 then return Ok(None)
         val arrived = select
           input.readable() -> true
           after left -> false
-        if !arrived then return Ok(None)
+        if not arrived then return Ok(None)
       val m = reader.next() match
         Ok(m) -> m
         Err(e) ->
@@ -183,13 +183,13 @@ class Connection(
       m.kind match
         'A' -> return Ok(Some(notificationOf(m)))
         'E' -> return broke(Server(diagnosticOf(m)))
-        _ -> if !asynchronous(m) then return broke(Protocol(s"unexpected message `${m.kind}` while idle"))
+        _ -> if not asynchronous(m) then return broke(Protocol(s"unexpected message `${m.kind}` while idle"))
     Ok(None)
 
   // Whether a read would answer without waiting: a message is buffered or bytes have arrived, or the
   // connection has ended. A `select` waits for a notification with a `connection.readable()` arm,
   // then reads it with `waitForNotification`; only the thread that owns the connection may.
-  override readable() -> bool = reader.pending || input.readable()
+  override readable() -> bool = reader.pending or input.readable()
 
   override readinessDescriptor() -> int = input.readinessDescriptor()
 
@@ -267,7 +267,7 @@ class Connection(
     exchange(out, (m, failed) ->
       m.kind match
         'T' -> columns = describe(m)?.map(c -> c.0)
-        'D' -> if !failed then rows.addOne(textRow(columns, m)?)
+        'D' -> if not failed then rows.addOne(textRow(columns, m)?)
         'C' ->
           results.addOne(QueryResult(In(m.body).cstring(), rows.toVector))
           rows = Buffer[Row]()
@@ -291,7 +291,7 @@ class Connection(
     depth = level + 1
     var settled = false
     defer
-      if !settled then abandon(level)
+      if not settled then abandon(level)
     val result = f(self)
     settled = true
     depth = level
@@ -326,7 +326,7 @@ class Connection(
   // After a cancellation inside a transaction: rolls back to before it, or gives the connection up.
   private abandon(level: int)
     depth = level
-    if broken || closed then return
+    if broken or closed then return
     if rollback(level).isErr then broken = true
 
   // Rolls back whatever transaction is open, savepoints and all; a pool does this to every
@@ -343,14 +343,14 @@ class Connection(
   // idle does not make it unfit; an error or the end of the connection does, and breaks it, the
   // failure being what the next request answers (`NotSent`), as if that request had found it.
   isHealthy -> bool
-    if closed || broken || status != 'I' then return false
+    if closed or broken or status != 'I' then return false
     drained().isEmpty
 
   // Reads what the server has sent unasked, without waiting, dealing with what may come at any time.
   // Answers the failure where the server ended the session, which breaks the connection and is kept
   // for the next request to answer.
   private drained() -> Option[PgError]
-    while reader.pending || input.readable()
+    while reader.pending or input.readable()
       val failure = reader.next() match
         Ok(m) ->
           if asynchronous(m) then continue
@@ -370,7 +370,7 @@ class Connection(
     // A batch's writing thread left running by a connection that broke ends within the drain limit,
     // and the writing half is the connection's again once it has.
     _ = sent()
-    if !broken then _ = output.write(Out().begin('X').close().toArray())
+    if not broken then _ = output.write(Out().begin('X').close().toArray())
     val wrote = output.close()
     val read = input.close()
     wrote.flatMap(_ -> read).mapErr(e -> Io(e))
@@ -401,7 +401,7 @@ class Connection(
     val (results, stale) = pipelined(batch.items, mode)?
     // A cached statement the server no longer accepts failed a batch that kept nothing, so the batch
     // is run again, the statement prepared afresh.
-    if stale && mode == Atomic && wasIdle && status == 'I' then return pipelined(batch.items, mode).map(r -> r.0)
+    if stale and mode == Atomic and wasIdle and status == 'I' then return pipelined(batch.items, mode).map(r -> r.0)
     Ok(results)
 
   // Prepares the statements `items` need that are not prepared, then runs the items; answers their
@@ -411,7 +411,7 @@ class Connection(
     awaiting = true
     owed = 0
     defer
-      if awaiting && !broken then recover()
+      if awaiting and not broken then recover()
     // One plan for each distinct statement, and the plan each item runs. An item with the text and
     // parameter types of the one before it, as most of a batch of one statement repeated are, runs
     // that one's plan without its cache key being made again.
@@ -425,7 +425,7 @@ class Connection(
           planOf.addOne(plans.length - 1)
         None ->
           val last = if planOf.length == 0 then -1 else planOf(planOf.length - 1)
-          if last >= 0 && plans(last).key != "" && sameShape(item, plans(last))
+          if last >= 0 and plans(last).key != "" and sameShape(item, plans(last))
             planOf.addOne(last)
           else
             val oids = item.params.map(p -> p.oid)
@@ -449,7 +449,7 @@ class Connection(
     var refused = false
     for i in 0 ..< items.length
       results.addOne(Err(Skipped))
-      if !refused
+      if not refused
         val statement = statements(planOf(i))
         val made = statement match
           Some(s) -> bindAndExecute(out, s, items(i).params)
@@ -464,7 +464,7 @@ class Connection(
             // One that cannot be sent fails an atomic batch before any of it runs.
             if mode == Atomic then refused = true
     var stale = false
-    if !refused
+    if not refused
       pipeline(out, ends.toVector, mode == Independent, u ->
         val (i, s) = sent(u)
         val r = executed(s, mode == Independent)?
@@ -472,11 +472,11 @@ class Connection(
         r match
           Err(Server(d)) ->
             val plan = plans(planOf(i))
-            if isStale(d) && plan.key != ""
+            if isStale(d) and plan.key != ""
               forget(plan.key)
               stale = true
           _ -> ()
-        Ok(r.isOk || mode == Independent))?
+        Ok(r.isOk or mode == Independent))?
     awaiting = false
     while order.length > config.statementCacheSize
       forget(order(0))
@@ -567,7 +567,7 @@ class Connection(
       synced: bool,
       answer: (int) -> Result[bool, PgError]
   ) -> Result[unit, PgError]
-    if !synced then out.begin('S').close()
+    if not synced then out.begin('S').close()
     val syncs = if synced then ends.length else 1
     owed += syncs
     if out.length <= InlineLimit then send(out)? else sending = Some(
@@ -580,7 +580,7 @@ class Connection(
         Err(e) ->
           _ = sent()
           return Err(e)
-      if !going then break
+      if not going then break
       done += 1
     sent()?
     settle()
@@ -601,7 +601,7 @@ class Connection(
 
   // Whether the parameters of `item` are of the types `plan` was made for, and its text is the plan's.
   private sameShape(item: BatchItem, plan: Plan) -> bool
-    if item.params.length != plan.oids.length || item.sql != plan.sql then return false
+    if item.params.length != plan.oids.length or item.sql != plan.sql then return false
     var i = 0
     while i < plan.oids.length
       if item.params(i).oid != plan.oids(i) then return false
@@ -699,7 +699,7 @@ class Connection(
     val statement = statementFor(sql, params)?
     runPrepared(statement, params) match
       Err(Server(d)) ->
-        if isStale(d) && statement.name != ""
+        if isStale(d) and statement.name != ""
           forget(cacheKey(sql, params.map(p -> p.oid)))
           if status == 'I' then return runPrepared(statementFor(sql, params)?, params)
         Err(Server(d))
@@ -707,7 +707,7 @@ class Connection(
 
   // Whether the server refused a cached statement because what it prepared no longer holds.
   private isStale(d: Diagnostic) -> bool =
-    d.code == "26000" || (d.code == "0A000" && d.message.contains("cached plan"))
+    d.code == "26000" or (d.code == "0A000" and d.message.contains("cached plan"))
 
   // The cached statement for `sql` with parameters of `params`' types, prepared now where it is not
   // cached.
@@ -780,7 +780,7 @@ class Connection(
     exchange(out, (m, failed) ->
       m.kind match
         '2' | 'I' | 's' -> ()
-        'D' -> if !failed then rows.addOne(binaryRow(statement.columns, m)?)
+        'D' -> if not failed then rows.addOne(binaryRow(statement.columns, m)?)
         'C' -> tag = In(m.body).cstring()
         _ -> return Err(Protocol(s"unexpected message `${m.kind}` answering Execute"))
       Ok(()))?
@@ -799,7 +799,7 @@ class Connection(
       m.kind match
         '1' | '2' | 'n' | 'I' -> ()
         'T' -> columns = describe(m)?.map(c -> c.0)
-        'D' -> if !failed then rows.addOne(textRow(columns, m)?)
+        'D' -> if not failed then rows.addOne(textRow(columns, m)?)
         'C' -> tag = In(m.body).cstring()
         _ -> return Err(Protocol(s"unexpected message `${m.kind}` answering Execute"))
       Ok(()))?
@@ -825,11 +825,11 @@ class Connection(
       ended = None
       return Err(if found is Some(f) then NotSent(f) else Closed)
     if awaiting then return Ok(())
-    if !tidying then beforeDeadline()?
+    if not tidying then beforeDeadline()?
     drained() match
       Some(failure) ->
         ended = None
-        Err(if status == 'I' && depth == 0 then NotSent(failure) else failure)
+        Err(if status == 'I' and depth == 0 then NotSent(failure) else failure)
       None -> Ok(())
 
   // Sends `out`; a failure breaks the connection.
@@ -858,7 +858,7 @@ class Connection(
           broken = true
           return Err(e)
       heard = monotonic()
-      if !asynchronous(m) then return Ok(m)
+      if not asynchronous(m) then return Ok(m)
     Err(Protocol("unreachable"))
 
   // Deals with `m` where it is a message that can come at any time, and answers whether it was: a
@@ -886,7 +886,7 @@ class Connection(
     awaiting = true
     owed = 1
     defer
-      if awaiting && !broken then recover()
+      if awaiting and not broken then recover()
     send(out)?
     var failure: Option[PgError] = None
     while true
@@ -922,16 +922,16 @@ class Connection(
     cancelRequest()
     _ = input.setTimeout(DrainLimit)
     sending.foreach(s -> s.stop())
-    while !broken && sending.isDefined
+    while not broken and sending.isDefined
       val s = sending.get
       var readable = reader.pending
-      if !readable
+      if not readable
         select
           input.readable() -> readable = true
           s.done.receive() as None -> ()
           after DrainLimit -> broken = true
-      if readable then drainOne() elif !broken then _ = sent()
-    while !broken && owed > 0
+      if readable then drainOne() elif not broken then _ = sent()
+    while not broken and owed > 0
       drainOne()
     owed = 0
     if input.setTimeout(Duration(0)).isErr then broken = true
@@ -985,7 +985,7 @@ class Connection(
         'R' ->
           val r = In(m.body)
           r.int32() match
-            0 -> if scram.isDefined && !proven then return Err(
+            0 -> if scram.isDefined and not proven then return Err(
               Auth("the server accepted the password without proving it knows it")
             )
             3 ->
@@ -999,7 +999,7 @@ class Connection(
               val mechanisms = Buffer[string]()
               while r.remaining > 1
                 mechanisms.addOne(r.cstring())
-              if !mechanisms.contains("SCRAM-SHA-256") then return Err(
+              if not mechanisms.contains("SCRAM-SHA-256") then return Err(
                 Auth(s"the server offers ${mechanisms.mkString(", ")}, and this client speaks SCRAM-SHA-256")
               )
               val s = Scram(password()?)
@@ -1190,9 +1190,9 @@ private data ServerKind(standby: bool, readOnly: bool)
 // Whether a server of `kind` is one `target` asks for.
 private accepts(target: TargetSessionAttrs, kind: ServerKind) -> bool = target match
   AnySession -> true
-  ReadWrite -> !kind.readOnly
+  ReadWrite -> not kind.readOnly
   ReadOnly -> kind.readOnly
-  Primary -> !kind.standby
+  Primary -> not kind.standby
   Standby | PreferStandby -> kind.standby
 
 private kindText(kind: ServerKind) -> string =
@@ -1230,7 +1230,7 @@ object Connection
           if accepts(target, kind)
             if fallback is Some(f) then _ = f.close()
             return Ok(c)
-          if target == PreferStandby && fallback.isEmpty
+          if target == PreferStandby and fallback.isEmpty
             fallback = Some(c)
           else
             _ = c.close()
@@ -1255,7 +1255,7 @@ object Connection
     if config.targetSessionAttrs == AnySession then return Ok((c, ServerKind(false, false)))
     var kept = false
     defer
-      if !kept then _ = c.close()
+      if not kept then _ = c.close()
     val kind = kindOf(c)?
     kept = true
     Ok((c, kind))
@@ -1264,7 +1264,7 @@ object Connection
   // the server reports them where it does (from version 14), and as it answers when asked otherwise.
   private kindOf(c: Connection) -> Result[ServerKind, PgError] =
     (c.parameter("in_hot_standby"), c.parameter("default_transaction_read_only")) match
-      (Some(standby), Some(readOnly)) -> Ok(ServerKind(standby == "on", standby == "on" || readOnly == "on"))
+      (Some(standby), Some(readOnly)) -> Ok(ServerKind(standby == "on", standby == "on" or readOnly == "on"))
       _ ->
         val answer = c.simpleQuery(
           "SELECT pg_catalog.pg_is_in_recovery(), pg_catalog.current_setting('transaction_read_only')"
@@ -1272,7 +1272,7 @@ object Connection
         answer.headOption.flatMap(r -> r.rows.headOption) match
           Some(row) ->
             val standby = row.get[string](0)? == "t"
-            Ok(ServerKind(standby, standby || row.get[string](1)? == "on"))
+            Ok(ServerKind(standby, standby or row.get[string](1)? == "on"))
           None -> Err(Protocol("no row answering what kind of server it is"))
 
   // A connection over TLS or plain TCP as `config.sslMode` asks.
@@ -1305,7 +1305,7 @@ object Connection
         Err(e)
 
   private over(tcp: TcpStream, config: PgConfig, tls: bool) -> Result[Connection, PgError]
-    if !tls then return Ok(halved(tcp, config, false))
+    if not tls then return Ok(halved(tcp, config, false))
     tcp.write(Out().beginUntyped().int32(SslRequestCode).close().toArray()).mapErr(e -> Io(e))?
     val answer = tcp.read(1).mapErr(e -> Io(e))?
     if answer.length == 0 then return Err(

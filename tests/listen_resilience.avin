@@ -34,7 +34,7 @@ idleNotificationToHook() -> Result[unit, PgError]
     sleep(millis(200))
     assertEq(c.simpleQuery("select")?.map(r -> r.tag), ["SELECT 0"])
     assertEq(heard.load(), [Notification("jobs", "one", 9)])
-    assert(!c.isBroken)
+    assert(not c.isBroken)
     c.close())
 
 @test("a notification between requests with no hook is dropped, not taken for an unexpected message")
@@ -43,7 +43,7 @@ idleNotificationDropped() -> Result[unit, PgError]
   connectTo(steps, use = c ->
     sleep(millis(200))
     assertEq(c.simpleQuery("select")?.map(r -> r.tag), ["SELECT 0"])
-    assert(!c.isBroken)
+    assert(not c.isBroken)
     Ok(()))
 
 @test("a notification followed by the server ending the session: the hook has it, then NotSent")
@@ -77,7 +77,7 @@ unhealthyWithFatal() -> Result[unit, PgError]
   val steps = [ReadUntyped, Send(started), Send(note("jobs", "one") ++ fatal()), HangUp]
   connectTo(steps, use = c ->
     sleep(millis(200))
-    assert(!c.isHealthy)
+    assert(not c.isHealthy)
     assert(c.isBroken)
     Ok(()))
 

@@ -70,7 +70,7 @@ disabled() -> Result[unit, PgError]
     Some(u) -> u
     None -> return Ok(())
   val c = pg.connect(url)?
-  assert(!c.isTls)
+  assert(not c.isTls)
   assertEq(serverSaysTls(c), Ok(false))
   c.close()
 
@@ -86,7 +86,7 @@ preferred() -> Result[unit, PgError]
   secured.close()?
   // prefer is the default.
   val plain = pg.connect(testUrl("").get)?
-  assert(!plain.isTls)
+  assert(not plain.isTls)
   assertEq(serverSaysTls(plain), Ok(false))
   plain.close()
 

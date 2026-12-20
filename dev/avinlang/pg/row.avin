@@ -21,7 +21,7 @@ impl Row
 
   // The value of the column at `index`, counting from 0, read as `T`.
   get[T: FromPg](index: int) -> Result[T, PgError]
-    if index < 0 || index >= values.length then return Err(
+    if index < 0 or index >= values.length then return Err(
       BadColumn(s"#$index", s"the row has ${values.length} columns")
     )
     readAs[T](columns(index), values(index))

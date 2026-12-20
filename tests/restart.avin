@@ -20,7 +20,7 @@ fatal(code: string = "57P01") -> Vector[byte]
 endedBetween() -> Result[unit, PgError]
   connectTo([ReadUntyped, Send(started), Send(fatal()), HangUp], use = c ->
     sleep(millis(200))
-    assert(!c.isHealthy)
+    assert(not c.isHealthy)
     val r = c.query("select 1")
     r match
       Err(NotSent(Server(d))) -> assertEq((d.severity, d.code), ("FATAL", "57P01"))
@@ -58,7 +58,7 @@ hungUpAfterSending() -> Result[unit, PgError]
     r match
       Err(Io(_)) -> ()
       _ -> assert(false, "not Io")
-    assert(!r.err.get.safeToRetry)
+    assert(not r.err.get.safeToRetry)
     assert(c.isBroken)
     Ok(()))
 
@@ -72,7 +72,7 @@ endedInTransaction() -> Result[unit, PgError]
     r match
       Err(Server(d)) -> assertEq(d.code, "57P01")
       _ -> assert(false, "not Server")
-    assert(!r.err.get.safeToRetry)
+    assert(not r.err.get.safeToRetry)
     Ok(()))
 
 @test("what the server sends unasked between statements, a parameter's new value, is kept and breaks nothing")
@@ -83,7 +83,7 @@ unaskedBetween() -> Result[unit, PgError]
     sleep(millis(200))
     assertEq(c.simpleQuery("select")?.map(r -> r.tag), ["SELECT 0"])
     assertEq(c.parameter("TimeZone"), Some("Asia/Tokyo"))
-    assert(!c.isBroken)
+    assert(not c.isBroken)
     Ok(()))
 
 @test("a pool never lends a connection the server ended, even one whose ending arrived with its last answer")
@@ -116,7 +116,7 @@ poolNeverRetries() -> Result[unit, PgError]
   outcome.0 match
     Err(Io(_)) -> ()
     _ -> assert(false, "not Io")
-  assert(!outcome.0.err.get.safeToRetry)
+  assert(not outcome.0.err.get.safeToRetry)
   // One connection only: had the pool tried again, it would have made another.
   assertEq(outcome.1, long(1))
   Ok(())
@@ -145,7 +145,7 @@ poolConnectFailures() -> Result[unit, PgError]
   d match
     Err(Server(diag)) -> assertEq(diag.code, "28P01")
     _ -> assert(false, "not Server")
-  assert(!d.err.get.safeToRetry)
+  assert(not d.err.get.safeToRetry)
   denied.close()
   Ok(())
 
@@ -186,7 +186,7 @@ poolSurvivesRestart() -> Result[unit, PgError]
     val down = scope(s ->
       val threads = (0 ..< 20).map(_ -> s.spawn(() -> db.query("select 1")))
       threads.map(t -> t.join()))
-    assert(down.forall(r -> r.isErr && r.err.get.safeToRetry))
+    assert(down.forall(r -> r.isErr and r.err.get.safeToRetry))
     // The connection held through the shutdown heard the server end it.
     direct.query("select 1") match
       Err(NotSent(Server(d))) -> assertEq(d.code, "57P01")
@@ -199,7 +199,7 @@ poolSurvivesRestart() -> Result[unit, PgError]
       threads.map(t -> t.join()))
     assert(after.forall(r -> r.isOk))
     val old = before.map(r -> r.ok.get)
-    assert(after.forall(r -> !old.contains(r.ok.get)))
+    assert(after.forall(r -> not old.contains(r.ok.get)))
     assert(db.stats().destroyed >= long(4))
     db.close()
   Ok(())

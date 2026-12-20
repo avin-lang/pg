@@ -341,7 +341,7 @@ val feed = Channel[Vector[ToPg]](256)
 val copied = scope(s ->
   s.spawn(() ->
     for i in 0 ..< 100000
-      feed.send([i % 10, Instant(1700000000000000 + long(i)), real(i)])
+      feed.send([i rem 10, Instant(1700000000000000 + long(i)), real(i)])
     feed.close())
   db.copyFrom("readings", [], feed))?                               // 100000
 ```
@@ -378,7 +378,7 @@ A handler streams a table to an HTTP client the same way, its `BodyWriter` being
 
 ```avin
 val handler: Handler = req ->
-  if req.method == "GET" && req.path == "/readings.csv" then
+  if req.method == "GET" and req.path == "/readings.csv" then
     Response.stream(200, "text/csv", w ->
       _ = db.copyOut("copy readings to stdout (format csv, header true)", w))
   else Response.text(404, "not found")

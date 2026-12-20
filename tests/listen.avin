@@ -45,7 +45,7 @@ private notify(c: Connection, channel: string, payload: string) -> Result[unit, 
 // Waits at most ten seconds for `ready` to hold.
 private eventually(ready: () -> bool)
   val deadline = monotonic() + seconds(10)
-  while !ready()
+  while not ready()
     if monotonic() > deadline then fail("the condition did not come about within ten seconds")
     sleep(millis(5))
 

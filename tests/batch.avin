@@ -63,7 +63,7 @@ happyPath() -> Result[unit, PgError]
   assertEq(results.get(0)?.tag, "INSERT 0 1")
   // What the batch did is kept, seen by another connection.
   assertEq(countOf(testConnection().get?, "batch_happy"), Ok(long(3)))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   c.simpleQuery("drop table batch_happy")?
   c.close()
 
@@ -126,8 +126,8 @@ atomicFailure() -> Result[unit, PgError]
   assertEq(results.get(4).err, Some(Skipped))
   // The batch was one transaction: the insert before the failure was rolled back.
   assertEq(countOf(c, "batch_atomic"), Ok(long(0)))
-  assert(!c.inTransaction)
-  assert(!c.isBroken)
+  assert(not c.inTransaction)
+  assert(not c.isBroken)
   // A failure in the first statement, and in the last.
   val first = c.sendBatch(Batch().queue("select 1 / 0").queue("insert into batch_atomic values (3)"))?
   assertEq((codeAt(first, 0), first.get(1).err), (Some("22012"), Some(Skipped)))
@@ -190,7 +190,7 @@ atomicRefused() -> Result[unit, PgError]
   assertEq(unbound.get(1).err, Some(Config("the statement has 1 parameters and 2 were given")))
   assertEq(unbound.get(2).err, Some(Skipped))
   assertEq(countOf(c, "batch_refused"), Ok(long(1)))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   assertEq(c.queryValue[int]("select 6"), Ok(6))
   c.simpleQuery("drop table batch_refused")?
   c.close()
@@ -220,7 +220,7 @@ independentFailure() -> Result[unit, PgError]
   // Each statement committed as it ran, so the count sees the three inserts.
   assertEq(results.get(6)?.rows(0).get[long](0), Ok(long(3)))
   assertEq(countOf(testConnection().get?, "batch_independent"), Ok(long(3)))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   c.simpleQuery("drop table batch_independent")?
   c.close()
 
@@ -324,7 +324,7 @@ largeBatches() -> Result[unit, PgError]
   assertEq(codeAt(early, 0), Some("22012"))
   assertEq(early.get(10000).err, Some(Skipped))
   assertEq(countOf(c, "batch_large"), Ok(long(10000)))
-  assert(!c.isBroken)
+  assert(not c.isBroken)
   c.simpleQuery("drop table batch_large")?
   c.close()
 
@@ -372,7 +372,7 @@ inTransaction() -> Result[unit, PgError]
     outer.queryValue[long]("select count(*) from batch_tx"))
   assertEq(nested, Ok(long(3)))
   assertEq(countOf(c, "batch_tx"), Ok(long(3)))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   c.simpleQuery("drop table batch_tx")?
   c.close()
 
@@ -438,8 +438,8 @@ cancelledBatch() -> Result[unit, PgError]
       Batch().queue("insert into batch_cancel values (-1)").queue("select pg_sleep(30)").items ++ tail.items
     )
     assert(withTimeout(millis(300), _ -> c.sendBatch(b, mode)).isEmpty)
-    assert(!c.isBroken)
-    assert(!c.inTransaction)
+    assert(not c.isBroken)
+    assert(not c.inTransaction)
     assertEq(c.queryValue[int]("select 7"), Ok(7))
   assert((monotonic() - started).toSeconds < 20)
   // Atomic: nothing kept. Independent: the insert before the sleep was its own transaction.
@@ -449,8 +449,8 @@ cancelledBatch() -> Result[unit, PgError]
   assert(withTimeout(millis(300), _ -> c.transaction(tx ->
     tx.execute("insert into batch_cancel values (1)")?
     tx.sendBatch(Batch(Batch().queue("select pg_sleep(30)").items ++ tail.items)))).isEmpty)
-  assert(!c.isBroken)
-  assert(!c.inTransaction)
+  assert(not c.isBroken)
+  assert(not c.inTransaction)
   assertEq(countOf(c, "batch_cancel"), Ok(long(0)))
   // A cancellation landing wherever it lands in a batch of megabytes, mid-write among the places:
   // the connection is either given up or goes on answering correctly, never left mid-message.
@@ -460,7 +460,7 @@ cancelledBatch() -> Result[unit, PgError]
     for i in 0 ..< 2000
       big = big.queue("select length($1)", "z".repeat(10000))
     _ = withTimeout(millis(limit), _ -> d.sendBatch(big))
-    assert(d.isBroken || d.queryValue[int]("select 8") == Ok(8))
+    assert(d.isBroken or d.queryValue[int]("select 8") == Ok(8))
     _ = d.close()
   c.simpleQuery("drop table batch_cancel")?
   c.close()

@@ -105,12 +105,12 @@ object PgConfig
   // backslash. The keywords are `host` (a comma-separated list), `port` (one for every host, or one
   // for all), `user`, `password`, `dbname`, and the URL's options.
   parse(text: string) -> Result[PgConfig, PgError] =
-    if !text.contains("://") && text.contains("=") then fromKeywords(text) else fromUrl(text)
+    if not text.contains("://") and text.contains("=") then fromKeywords(text) else fromUrl(text)
 
   private fromUrl(text: string) -> Result[PgConfig, PgError]
     val (single, listed) = hostList(text)?
     val url = Url.parse(single).mapErr(e -> Config(s"not a URL: ${e.message}"))?
-    if url.scheme != "postgres" && url.scheme != "postgresql" then return Err(
+    if url.scheme != "postgres" and url.scheme != "postgresql" then return Err(
       Config(s"the scheme is `${url.scheme}`, not `postgres`")
     )
     var config = PgConfig()
@@ -152,7 +152,7 @@ object PgConfig
         "password" -> config = config with {password = Some(value)}
         "dbname" -> config = config with {database = Some(value)}
         _ -> config = option(config, key, value)?
-    if ports.length > 1 && ports.length != names.length then return Err(
+    if ports.length > 1 and ports.length != names.length then return Err(
       Config(s"${ports.length} ports for ${names.length} hosts")
     )
     val servers = Buffer[Host]()
@@ -160,7 +160,7 @@ object PgConfig
       if names(i) == "" then return Err(Config("an empty host in the host list"))
       val port = if ports.isEmpty then 5432 else portOf(ports(if ports.length == 1 then 0 else i))?
       servers.addOne(Host(names(i), port))
-    if servers.isEmpty && ports.length == 1 then config = config with {port = portOf(ports(0))?}
+    if servers.isEmpty and ports.length == 1 then config = config with {port = portOf(ports(0))?}
     if servers.nonEmpty then config = config with {host = servers(0).name, port = servers(0).port}
     if servers.length > 1 then config = config with {hosts = servers.toVector}
     Ok(config)
@@ -174,12 +174,12 @@ private hostList(text: string) -> Result[(string, Vector[Host]), PgError]
   var end = text.byteLength
   for stop in ["/", "?", "#"]
     val at = text.slice(from, text.byteLength).indexOf(stop)
-    if 0 <= at && from + at < end then end = from + at
+    if 0 <= at and from + at < end then end = from + at
   val authority = text.slice(from, end)
   val at = authority.lastIndexOf("@")
   val hostsAt = if at < 0 then from else from + at + 1
   val part = text.slice(hostsAt, end)
-  if !part.contains(",") then return Ok((text, []))
+  if not part.contains(",") then return Ok((text, []))
   val servers = Buffer[Host]()
   for entry in part.split(",")
     servers.addOne(hostOf(entry)?)
@@ -196,7 +196,7 @@ private hostOf(entry: string) -> Result[Host, PgError]
     val name = entry.slice(1, close)
     val rest = entry.slice(close + 1, entry.byteLength)
     if rest == "" then return Ok(Host(name))
-    if !rest.startsWith(":") then return Err(Config(s"the host `$entry` is not `[address]:port`"))
+    if not rest.startsWith(":") then return Err(Config(s"the host `$entry` is not `[address]:port`"))
     return Ok(Host(name, portOf(rest.slice(1, rest.byteLength))?))
   if colon < 0 then Ok(Host(entry)) else Ok(
     Host(entry.slice(0, colon), portOf(entry.slice(colon + 1, entry.byteLength))?)
@@ -213,24 +213,24 @@ private keywords(text: string) -> Result[Vector[(string, string)], PgError]
   var i = 0
   val n = chars.length
   while true
-    while i < n && chars(i).isWhitespace
+    while i < n and chars(i).isWhitespace
       i += 1
     if i >= n then break
     val key = Buffer[char]()
-    while i < n && chars(i) != '=' && !chars(i).isWhitespace
+    while i < n and chars(i) != '=' and not chars(i).isWhitespace
       key.append(chars(i))
       i += 1
-    while i < n && chars(i).isWhitespace
+    while i < n and chars(i).isWhitespace
       i += 1
-    if i >= n || chars(i) != '=' then return Err(Config(s"`${key.mkString("")}` has no `=` and value"))
+    if i >= n or chars(i) != '=' then return Err(Config(s"`${key.mkString("")}` has no `=` and value"))
     i += 1
-    while i < n && chars(i).isWhitespace
+    while i < n and chars(i).isWhitespace
       i += 1
     val value = Buffer[char]()
-    if i < n && chars(i) == '\''
+    if i < n and chars(i) == '\''
       i += 1
       var closed = false
-      while i < n && !closed
+      while i < n and not closed
         chars(i) match
           '\'' -> closed = true
           '\\' if i + 1 < n ->
@@ -238,10 +238,10 @@ private keywords(text: string) -> Result[Vector[(string, string)], PgError]
             value.append(chars(i))
           c -> value.append(c)
         i += 1
-      if !closed then return Err(Config(s"the value of `${key.mkString("")}` has no closing quote"))
+      if not closed then return Err(Config(s"the value of `${key.mkString("")}` has no closing quote"))
     else
-      while i < n && !chars(i).isWhitespace
-        if chars(i) == '\\' && i + 1 < n then i += 1
+      while i < n and not chars(i).isWhitespace
+        if chars(i) == '\\' and i + 1 < n then i += 1
         value.append(chars(i))
         i += 1
     out.addOne((key.mkString(""), value.mkString("")))

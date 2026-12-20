@@ -132,8 +132,8 @@ startup() -> Result[unit, PgError]
     assertEq(c.backendPid, 42)
     assertEq(c.parameter("server_version"), Some("16.0"))
     assertEq(c.parameter("nothing"), None)
-    assert(!c.isTls)
-    assert(!c.inTransaction)
+    assert(not c.isTls)
+    assert(not c.inTransaction)
     Ok(()))
 
 @test("a simple query answered by the script: tags in order, an empty query, a notice and a parameter on the way")
@@ -245,7 +245,7 @@ badQueryAnswers() -> Result[unit, PgError]
 tlsRefused() -> Result[unit, PgError]
   assertEq(connectTo([ReadUntyped, Send(["N".bytes(0)])], sslMode = SslMode.Require), Err(TlsRefused))
   connectTo([ReadUntyped, Send(["N".bytes(0)]), ReadUntyped, Send(started)], sslMode = SslMode.Prefer, use = c ->
-    assert(!c.isTls)
+    assert(not c.isTls)
     assertEq(c.backendPid, 42)
     Ok(()))
 

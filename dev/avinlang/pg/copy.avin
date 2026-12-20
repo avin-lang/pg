@@ -64,12 +64,12 @@ impl Connection
     var started = false
     var n = 0
     copyingIn(sql, out ->
-      if binary && !started
+      if binary and not started
         for b in CopySignature
           out.byte1(b)
         out.int32(0).int32(0)
       started = true
-      while out.length < CopyChunk && source.hasNext()
+      while out.length < CopyChunk and source.hasNext()
         val row = source.next()
         n += 1
         if row.length != types.length then return Err(
@@ -116,11 +116,11 @@ impl Connection
       gathered = Out()
       sink.write(bytes).mapErr(e -> Io(e))
     val take: (Array[byte]) -> Result[unit, PgError] = chunk ->
-      if gathered.length == 0 && (chunk.length >= CopyChunk || !readable())
+      if gathered.length == 0 and (chunk.length >= CopyChunk or not readable())
         sink.write(chunk).mapErr(e -> Io(e))
       else
         gathered.rawArray(chunk)
-        if gathered.length >= CopyChunk || !readable() then flush() else Ok(())
+        if gathered.length >= CopyChunk or not readable() then flush() else Ok(())
     copyingOut(sql, take, flush))
 
   // Runs `query` (a `SELECT`, `VALUES`, or `TABLE <name>`, with no parameters) with `COPY (…) TO
@@ -186,12 +186,12 @@ impl Connection
     // Whether the server is in COPY's copy-in mode, waiting for data from this end.
     var copying = false
     defer
-      if awaiting && !broken then abandonCopy(copying)
+      if awaiting and not broken then abandonCopy(copying)
     send(Out().begin('Q').cstring(sql).close())?
     var failure: Option[PgError] = None
     var other = false
     var answered = false
-    while !copying && !answered
+    while not copying and not answered
       val m = receive()?
       m.kind match
         'G' -> copying = true
@@ -206,13 +206,13 @@ impl Connection
     var tag = ""
     if copying
       var more = true
-      while more && failure.isEmpty && aborted.isEmpty
+      while more and failure.isEmpty and aborted.isEmpty
         val out = Out().begin('d')
         fill(out) match
           Ok(m) -> more = m
           Err(e) -> aborted = Some(e)
         if out.length > 5 then send(out.close())?
-        while failure.isEmpty && (reader.pending || input.readable())
+        while failure.isEmpty and (reader.pending or input.readable())
           val m = receive()?
           if m.kind != 'E' then return broke(Protocol(s"unexpected message `${m.kind}` during COPY"))
           failure = Some(Server(diagnosticOf(m)))
@@ -222,7 +222,7 @@ impl Connection
           Some(e) -> send(Out().begin('f').cstring(e.message).close())?
           None -> send(Out().begin('c').close())?
       copying = false
-    while !answered
+    while not answered
       val m = receive()?
       m.kind match
         'C' -> tag = In(m.body).cstring()
@@ -249,9 +249,9 @@ impl Connection
       return
     _ = input.setTimeout(DrainLimit)
     val fail = Out().begin('f').cstring("the COPY was cancelled").close()
-    if copying && send(fail).isErr then return
+    if copying and send(fail).isErr then return
     var answered = false
-    while !broken && !answered
+    while not broken and not answered
       reader.next() match
         Ok(m) ->
           m.kind match
@@ -286,9 +286,9 @@ impl Connection
     val answer = exchange(out, (m, failed) ->
       m.kind match
         'H' -> ()
-        'd' -> if !failed && stopped.isEmpty then heed(take(m.body))
+        'd' -> if not failed and stopped.isEmpty then heed(take(m.body))
         // The server has sent all of its data, so there is nothing left to cancel.
-        'c' -> if !failed && stopped.isEmpty && done() is Err(e) then stopped = Some(e)
+        'c' -> if not failed and stopped.isEmpty and done() is Err(e) then stopped = Some(e)
         'C' -> tag = In(m.body).cstring()
         'G' ->
           other = true
@@ -303,7 +303,7 @@ impl Connection
 
 // Whether COPY carries values of type `oid` in binary: every type the client knows, `numeric` and
 // `time` included, since COPY has no text column to fall back to in the binary format.
-private copiesBinary(oid: int) -> bool = isKnown(oid) || isKnown(elementOf(oid))
+private copiesBinary(oid: int) -> bool = isKnown(oid) or isKnown(elementOf(oid))
 
 // A table's name, each part of a schema-qualified one quoted; a part already quoted is kept as it is.
 private quotedTable(table: string) -> string =
@@ -368,7 +368,7 @@ escapedTo(out, b) = out.byte1(b)
 // end anywhere: what is left of a row at the end of a chunk is kept for the next.
 private class CopyDecoder(val columns: Vector[Column], val binary: bool)
   private var pending: Array[byte] = Array.empty[byte]()
-  private var headed = !binary
+  private var headed = not binary
   private var ended = false
 
   // The rows `chunk` completes.
@@ -377,7 +377,7 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
     val out = Buffer[Row]()
     var at = 0
     var going = true
-    while going && at < data.length && !ended
+    while going and at < data.length and not ended
       val next = if binary then binaryTuple(data, at, out)? else textLine(data, at, out)?
       if next < 0 then going = false else at = next
     pending = if at >= data.length then Array.empty[byte]() else data.slice(at, data.length)
@@ -388,7 +388,7 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
   private binaryTuple(data: Array[byte], at: int, out: Buffer[Row]) -> Result[int, PgError]
     val r = In(data)
     r.at = at
-    if !headed
+    if not headed
       if data.length - at < CopySignature.length + 8 then return Ok(-1)
       var i = 0
       while i < CopySignature.length
@@ -427,7 +427,7 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
   // begins, or -1 where `data` has no whole line left.
   private textLine(data: Array[byte], at: int, out: Buffer[Row]) -> Result[int, PgError]
     var end = at
-    while end < data.length && int(data(end)) != 10 do end += 1
+    while end < data.length and int(data(end)) != 10 do end += 1
     if end >= data.length then return Ok(-1)
     val values = Buffer[PgValue]()
     var field = Buffer[byte]()
@@ -442,9 +442,9 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
         field = Buffer[byte]()
         isNull = false
         i += 1
-      elif b == 92 && i + 1 < end
+      elif b == 92 and i + 1 < end
         val e = int(data(i + 1))
-        if e == int('N') && field.isEmpty
+        if e == int('N') and field.isEmpty
           isNull = true
         else
           field.addOne(byte(unescaped(e)))

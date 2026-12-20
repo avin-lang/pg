@@ -232,7 +232,7 @@ readmeTracers() -> Result[unit, PgError]
   val seen = lines.with(b -> b.toVector)
   assertEq(seen.length, 3)
   assertEq(seen(0), s"#1 on backend ${c.backendPid}: select pg_sleep(0.3)")
-  assert(seen(1).startsWith("slow query: ") && seen(1).endsWith("1 rows: select pg_sleep(0.3)"))
+  assert(seen(1).startsWith("slow query: ") and seen(1).endsWith("1 rows: select pg_sleep(0.3)"))
   assertEq(seen(2), "#1: 1 rows, ok")
   c.close()
 

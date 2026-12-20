@@ -128,7 +128,7 @@ arrayOf(_) = 0
 // Whether values of type `oid` are asked for, and sent, in binary: every type the client knows but
 // `numeric`, whose binary form is base-10000 digits, and `time`, whose `24:00:00` no `Time` holds.
 private binaryType(oid: int) -> bool =
-  if oid == OidNumeric || oid == OidTime then false
+  if oid == OidNumeric or oid == OidTime then false
   elif elementOf(oid) != 0 then binaryType(elementOf(oid))
   else isKnown(oid)
 
@@ -186,8 +186,8 @@ private dateOfDays(days: int) -> Date =
 private readingOfMicros(us: long) -> DateTime
   if us == long.MaxValue then return DateTime.Max
   if us == long.MinValue then return DateTime.Min
-  val days = us.floorDiv(MicrosPerDay)
-  DateTime(Date(int(days + EpochDays)), Time(us.floorMod(MicrosPerDay)))
+  val days = us div MicrosPerDay
+  DateTime(Date(int(days + EpochDays)), Time(us mod MicrosPerDay))
 
 private instantOfMicros(us: long) -> Instant =
   if us == long.MaxValue then Instant.Max elif us == long.MinValue then Instant.Min else Instant(us + EpochMicros)
@@ -217,12 +217,12 @@ private decodeBinary(oid: int, bytes: Array[byte]) -> Result[PgValue, string]
     1184 -> PgTimestamptz(instantOfMicros(r.int64()))
     114 -> return jsonOf(string.fromUtf8Lossy(bytes))
     3802 ->
-      if bytes.length == 0 || int(bytes(0)) != 1 then return Err("an unknown jsonb version")
+      if bytes.length == 0 or int(bytes(0)) != 1 then return Err("an unknown jsonb version")
       return jsonOf(string.fromUtf8Lossy(bytes.slice(1, bytes.length)))
     _ ->
       if elementOf(oid) != 0 then return decodeBinaryArray(bytes)
       return Ok(PgOther(oid, string.fromUtf8Lossy(bytes)))
-  if r.failed || r.remaining != 0 then Err(s"a ${typeName(oid)} of ${bytes.length} bytes") else Ok(value)
+  if r.failed or r.remaining != 0 then Err(s"a ${typeName(oid)} of ${bytes.length} bytes") else Ok(value)
 
 // The sign words of a binary numeric.
 private val NumericNegative = 0x4000
@@ -244,18 +244,18 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
   while i < n
     groups.addOne(r.int16())
     i += 1
-  if r.failed || r.remaining != 0 || n < 0 || scale < 0 then return Err(s"a numeric of ${bytes.length} bytes")
+  if r.failed or r.remaining != 0 or n < 0 or scale < 0 then return Err(s"a numeric of ${bytes.length} bytes")
   if sign == NumericNaN then return Ok(PgOther(OidNumeric, "NaN"))
   if sign == NumericInfinity then return Ok(PgOther(OidNumeric, "Infinity"))
   if sign == NumericNegativeInfinity then return Ok(PgOther(OidNumeric, "-Infinity"))
-  if sign != 0 && sign != NumericNegative then return Err(s"a numeric whose sign word is $sign")
+  if sign != 0 and sign != NumericNegative then return Err(s"a numeric whose sign word is $sign")
   val group = (k: int) -> if 0 <= k < n then groups(k) else 0
   var integer = ""
   var k = 0
   while k <= weight
     integer += group(k).toString().padStart(4, '0')
     k += 1
-  while integer.byteLength > 1 && integer.startsWith("0")
+  while integer.byteLength > 1 and integer.startsWith("0")
     integer = integer.slice(1, integer.byteLength)
   if integer == "" then integer = "0"
   var fraction = ""
@@ -279,8 +279,8 @@ private numericToBinary(out: Out, n: BigDecimal)
   val point = digits.byteLength - scale
   val integer = if point > 0 then digits.slice(0, point) else ""
   val fraction = if point >= 0 then digits.slice(point, digits.byteLength) else "0".repeat(-point) + digits
-  val whole = "0".repeat((4 - integer.byteLength % 4) % 4) + integer
-  val all = whole + fraction + "0".repeat((4 - fraction.byteLength % 4) % 4)
+  val whole = "0".repeat((4 - integer.byteLength rem 4) rem 4) + integer
+  val all = whole + fraction + "0".repeat((4 - fraction.byteLength rem 4) rem 4)
   val groups = Buffer[int]()
   var at = 0
   while at < all.byteLength
@@ -288,11 +288,11 @@ private numericToBinary(out: Out, n: BigDecimal)
     at += 4
   var weight = whole.byteLength / 4 - 1
   var first = 0
-  while first < groups.length && groups(first) == 0
+  while first < groups.length and groups(first) == 0
     first += 1
     weight -= 1
   var last = groups.length
-  while last > first && groups(last - 1) == 0
+  while last > first and groups(last - 1) == 0
     last -= 1
   if first == last then weight = 0
   out.int16(last - first).int16(weight).int16(if n.sign < 0 then NumericNegative else 0).int16(scale)
@@ -311,7 +311,7 @@ private decodeBinaryArray(bytes: Array[byte]) -> Result[PgValue, string]
   val dims = r.int32()
   r.int32()
   val element = r.int32()
-  if r.failed || dims < 0 || dims > 6 then return Err("an array whose header is broken")
+  if r.failed or dims < 0 or dims > 6 then return Err("an array whose header is broken")
   if dims == 0 then return Ok(PgArray(element, []))
   val sizes = Buffer[int]()
   var i = 0
@@ -322,7 +322,7 @@ private decodeBinaryArray(bytes: Array[byte]) -> Result[PgValue, string]
     sizes.addOne(size)
     i += 1
   val items = arrayLevel(r, element, sizes.toVector, 0)?
-  if r.failed || r.remaining != 0 then return Err("an array whose elements do not fill it")
+  if r.failed or r.remaining != 0 then return Err("an array whose elements do not fill it")
   Ok(items)
 
 private arrayLevel(r: In, element: int, sizes: Vector[int], level: int) -> Result[PgValue, string]
@@ -373,8 +373,8 @@ private textValue(oid: int, text: string) -> Option[PgValue] = oid match
 // parser reads `+05:00` and `+05:30`.
 private fullOffset(text: string) -> string
   val n = text.byteLength
-  if n >= 3 && (
-    text.byteAt(n - 3) == byte(int('+')) || text.byteAt(n - 3) == byte(int('-'))
+  if n >= 3 and (
+    text.byteAt(n - 3) == byte(int('+')) or text.byteAt(n - 3) == byte(int('-'))
   ) then text + ":00" else text
 
 private realOfText(text: string) -> Option[real]
@@ -392,7 +392,7 @@ private class TextArray(val text: string, val element: int)
 
   read() -> Option[PgValue]
     if peek() == int('[')
-      while at < text.byteLength && peek() != int('=') do at += 1
+      while at < text.byteLength and peek() != int('=') do at += 1
       at += 1
     val value = level()?
     if at != text.byteLength then None else Some(value)
@@ -411,7 +411,7 @@ private class TextArray(val text: string, val element: int)
         items.addOne(decodeText(element, quoted()?))
       else
         val start = at
-        while at < text.byteLength && peek() != int(',') && peek() != int('}') do at += 1
+        while at < text.byteLength and peek() != int(',') and peek() != int('}') do at += 1
         val word = text.slice(start, at)
         items.addOne(if word.toUpper == "NULL" then PgNull else decodeText(element, word))
       if peek() == int(',')
@@ -465,7 +465,7 @@ private encodeBinary(oid: int, v: PgValue) -> Option[Vector[byte]]
     (_, PgArray(element, items)) ->
       if elementOf(oid) != element then return None
       out.int32(if items.isEmpty then 0 else 1).int32(if items.exists(i -> i == PgNull) then 1 else 0).int32(element)
-      if !items.isEmpty then out.int32(items.length).int32(1)
+      if not items.isEmpty then out.int32(items.length).int32(1)
       for item in items
         if item == PgNull
           out.int32(-1)
@@ -489,7 +489,7 @@ private microsOfReading(t: DateTime) -> Option[long]
   if t == DateTime.Max then return Some(long.MaxValue)
   if t == DateTime.Min then return Some(long.MinValue)
   val days = long(t.date.epochDay) - EpochDays
-  if days < -LastDay || days > LastDay then return None
+  if days < -LastDay or days > LastDay then return None
   Some(days * MicrosPerDay + t.time.microsOfDay)
 
 private microsOfInstant(t: Instant) -> Option[long]
@@ -533,7 +533,7 @@ private arrayText(items: Vector[PgValue]) -> Result[string, string]
   Ok("{" + parts.mkString(",") + "}")
 
 private quotedElement(text: string) -> string
-  if text != "" && text.toUpper != "NULL" && !text.exists(c -> needsQuote(c)) then return text
+  if text != "" and text.toUpper != "NULL" and not text.exists(c -> needsQuote(c)) then return text
   "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 private needsQuote(c: char) -> bool

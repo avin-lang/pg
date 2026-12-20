@@ -28,7 +28,7 @@ commits() -> Result[unit, PgError]
     assert(tx.inTransaction)
     Ok("done"))
   assertEq(answer, Ok("done"))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   val other = testConnection().get?
   assertEq(countIn(other, "tx_commit"), Ok(long(2)))
   other.close()?
@@ -44,7 +44,7 @@ rollsBack() -> Result[unit, PgError]
     tx.execute("insert into tx_rollback values (1)")?
     Err(Auth("the body's own error")))
   assertEq(answer.err, Some(Auth("the body's own error")))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   assertEq(countIn(c, "tx_rollback"), Ok(long(0)))
   // A failing statement is the body's Err.
   val failed = c.transaction(tx ->
@@ -66,7 +66,7 @@ swallowedFailure() -> Result[unit, PgError]
     _ = tx.execute("select 1/0")
     Ok(()))
   assertEq(answer, Err(RolledBack))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   assertEq(countIn(c, "tx_swallow"), Ok(long(0)))
   c.simpleQuery("drop table tx_swallow")?
   c.close()
@@ -108,7 +108,7 @@ cancelledStatement() -> Result[unit, PgError]
   val started = monotonic()
   val r = withTimeout(millis(300), _ -> c.query("select pg_sleep(30)"))
   assert(r.isEmpty)
-  assert(!c.isBroken)
+  assert(not c.isBroken)
   assertEq(c.queryValue[int]("select 7"), Ok(7))
   assert((monotonic() - started).toSeconds < 10)
   // The extended and the simple protocol alike.
@@ -128,8 +128,8 @@ cancelledTransaction() -> Result[unit, PgError]
     tx.execute("insert into tx_cancel values (1)")?
     tx.transaction(inner -> inner.query("select pg_sleep(30)"))))
   assert(r.isEmpty)
-  assert(!c.isBroken)
-  assert(!c.inTransaction)
+  assert(not c.isBroken)
+  assert(not c.inTransaction)
   assertEq(countIn(c, "tx_cancel"), Ok(long(0)))
   // The connection's next transaction starts afresh, not as a savepoint.
   c.transaction(tx -> tx.execute("insert into tx_cancel values (2)"))?

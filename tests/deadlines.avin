@@ -80,7 +80,7 @@ passedBeforeSend() -> Result[unit, PgError]
   assertEq(failure.message, "the deadline had passed before the request was sent")
   assertEq(failure.code, None)
   // Nothing reached the server, and the connection goes on as it was.
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[long]("select count(*) from dl_late")?, long(0))
   assertEq(c.execute(stmt, 9)?, long(1))
   assertEq(c.queryValue[long]("select count(*) from dl_late")?, long(1))
@@ -97,8 +97,8 @@ passedTransaction() -> Result[unit, PgError]
     ran.set(true)
     tx.execute("insert into dl_late_tx values (1)")))
   assert(passed(r, d))
-  assert(!ran.get())
-  assert(!c.inTransaction && !c.isBroken)
+  assert(not ran.get())
+  assert(not c.inTransaction and not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_late_tx")?, long(0))
   c.simpleQuery("drop table dl_late_tx")?
   c.close()
@@ -120,7 +120,7 @@ passedBeforeCommit() -> Result[unit, PgError]
         Ok(n))))
     ())
   assert(passed(got.get().get, deadline))
-  assert(!c.inTransaction && !c.isBroken)
+  assert(not c.inTransaction and not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_commit")?, long(0))
   // A savepoint's RELEASE the same way: the inner work is rolled back, the outer transaction kept.
   c.transaction(tx ->
@@ -173,7 +173,7 @@ midStatement() -> Result[unit, PgError]
     assert(exceeded(withDeadline(now() + millis(300), _ -> call(c))))
     // Cancelled on the server: the connection answers at once, not after the statement's 30 s.
     assert(monotonic() - began < seconds(10))
-    assert(!c.isBroken && !c.inTransaction)
+    assert(not c.isBroken and not c.inTransaction)
     assertEq(c.queryValue[int]("select 1")?, 1)
   // The same server session throughout: nothing was reconnected.
   assertEq(c.backendPid, pid)
@@ -193,7 +193,7 @@ midTransaction() -> Result[unit, PgError]
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.transaction(tx ->
     tx.execute("insert into dl_tx values (1)")?
     tx.execute("select pg_sleep(30)")))))
-  assert(!c.inTransaction && !c.isBroken)
+  assert(not c.inTransaction and not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_tx")?, long(0))
   // Nested: the savepoint and the transaction around it both go.
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.transaction(tx ->
@@ -201,14 +201,14 @@ midTransaction() -> Result[unit, PgError]
     tx.transaction(sp ->
       sp.execute("insert into dl_tx values (3)")?
       sp.execute("select pg_sleep(30)"))))))
-  assert(!c.inTransaction && !c.isBroken)
+  assert(not c.inTransaction and not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_tx")?, long(0))
   // A deadline set inside the transaction, around one statement: the transaction is rolled back.
   _ = c.transaction(tx ->
     tx.execute("insert into dl_tx values (4)")?
     assert(exceeded(withDeadline(now() + millis(300), _ -> tx.execute("select pg_sleep(30)"))))
     Ok(()))
-  assert(!c.inTransaction && !c.isBroken)
+  assert(not c.inTransaction and not c.isBroken)
   assertEq(c.execute("insert into dl_tx values (5)")?, long(1))
   assertEq(c.queryValue[long]("select count(*) from dl_tx")?, long(1))
   c.simpleQuery("drop table dl_tx")?
@@ -224,13 +224,13 @@ midBatch() -> Result[unit, PgError]
     "insert into dl_batch values (1)"
   ).queue("select pg_sleep(30)").queue("insert into dl_batch values (2)")
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.sendBatch(b))))
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[long]("select count(*) from dl_batch")?, long(0))
   // Independent: the statement before the sleep was its own transaction and is kept. The one after
   // it is a transaction of its own too, already sent with its own Sync: the CancelRequest stops the
   // statement the server is running, so the server goes on to run it, as it does under pgx.
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.sendBatch(b, Independent))))
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   assertEq(c.query("select n from dl_batch order by n")?.map(r -> r.get[int](0).ok), [Some(1), Some(2)])
   c.execute("truncate dl_batch")?
   // A batch large enough to be written by a thread of its own.
@@ -260,26 +260,26 @@ midCopy() -> Result[unit, PgError]
       ())
     assert(exceeded(withDeadline(now() + millis(500), _ -> c.copyFrom("dl_copy", [], rows))))
     rows.close())
-  assert(!c.isBroken)
+  assert(not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(0))
   // In, from a reader that blocks.
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.copyIn("copy dl_copy from stdin", SlowReader()))))
-  assert(!c.isBroken)
+  assert(not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(0))
   // Out, to a row function that is slow.
   c.execute("insert into dl_copy select generate_series(1, 100000)")?
   var seen = 0
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.copyTo("select n from dl_copy", _ ->
     seen += 1
-    if seen % 1000 == 0 then sleep(millis(20))
+    if seen rem 1000 == 0 then sleep(millis(20))
     Ok(())))))
   assert(0 < seen < 100000)
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   // Out, raw, to a sink that is slow.
   val sink = SlowWriter(millis(100))
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.copyOut("copy dl_copy to stdout", sink))))
   assert(0 < sink.writes < 100)
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(100000))
   c.simpleQuery("drop table dl_copy")?
   c.close()
@@ -361,14 +361,14 @@ manyUnderDeadlines() -> Result[unit, PgError]
   val db = PgPool.open(url, maxSize = 8)?
   val outcomes = scope(s ->
     val threads = (0 ..< 200).map(i -> s.spawn(() ->
-      if i % 2 == 0
+      if i rem 2 == 0
         val r = withDeadline(now() + millis(long(50 + i)), _ -> db.query("select pg_sleep(2)").map(_ -> 0))
         // With many threads runnable a deadline can pass a moment before its cancellation lands: a
         // request started in that moment is refused, and the body returns its refusal in time.
         val refused = r match
           Ok(Err(DeadlinePassed(_))) -> true
           _ -> false
-        if exceeded(r) || refused then "" else s"$i: $r"
+        if exceeded(r) or refused then "" else s"$i: $r"
       else
         val r = withDeadline(now() + seconds(60), _ -> db.use(c -> c.queryValue[int]("select $1::int4", i)))
         if r.ok == Some(Ok(i)) then "" else s"$i: $r"))
@@ -475,7 +475,7 @@ bouncerDeadlines() -> Result[unit, PgError]
   assert(passed(r, d))
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.query("select pg_sleep(30)"))))
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.transaction(tx -> tx.execute("select pg_sleep(30)")))))
-  assert(!c.isBroken && !c.inTransaction)
+  assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[int]("select $1::int4", 7)?, 7)
   assertEq(c.queryValue[int]("select count(*)::int4 from pg_prepared_statements")?, 0)
   c.close()

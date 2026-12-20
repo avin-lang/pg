@@ -97,31 +97,31 @@ private class In(val body: Array[byte])
   remaining -> int = body.length - at
 
   private need(n: int) -> bool
-    if n < 0 || at + n > body.length
+    if n < 0 or at + n > body.length
       failed = true
       at = body.length
       false
     else true
 
   byte1() -> int
-    if !need(1) then return 0
+    if not need(1) then return 0
     at += 1
     int(body(at - 1))
 
   int16() -> int
-    if !need(2) then return 0
+    if not need(2) then return 0
     val n = (int(body(at)) << 8) | int(body(at + 1))
     at += 2
     if n >= 0x8000 then n - 0x10000 else n
 
   int32() -> int
-    if !need(4) then return 0
+    if not need(4) then return 0
     val n = (long(body(at)) << 24) | (long(body(at + 1)) << 16) | (long(body(at + 2)) << 8) | long(body(at + 3))
     at += 4
     int.wrap(n)
 
   int64() -> long
-    if !need(8) then return 0
+    if not need(8) then return 0
     var n: long = 0
     var i = 0
     while i < 8
@@ -133,7 +133,7 @@ private class In(val body: Array[byte])
   // The string up to the next zero byte, which is passed over.
   cstring() -> string
     var end = at
-    while end < body.length && int(body(end)) != 0 do end += 1
+    while end < body.length and int(body(end)) != 0 do end += 1
     if end >= body.length
       failed = true
       at = body.length
@@ -144,7 +144,7 @@ private class In(val body: Array[byte])
 
   // The next `n` bytes.
   bytes(n: int) -> Array[byte]
-    if !need(n) then return Array.empty[byte]()
+    if not need(n) then return Array.empty[byte]()
     at += n
     body.slice(at - n, at)
 
@@ -199,7 +199,7 @@ private class MessageReader(private val stream: Reader)
     val length = (
       int(buffer(at + 1)) << 24
     ) | (int(buffer(at + 2)) << 16) | (int(buffer(at + 3)) << 8) | int(buffer(at + 4))
-    if length < 4 || length > 0x3fffffff then return Err(Protocol(s"a message of type `$kind` has length $length"))
+    if length < 4 or length > 0x3fffffff then return Err(Protocol(s"a message of type `$kind` has length $length"))
     fill(1 + length)?
     val body = buffer.slice(at + 5, at + 1 + length)
     at += 1 + length

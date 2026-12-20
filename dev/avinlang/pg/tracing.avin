@@ -313,7 +313,7 @@ private tracedQuery[R](
   val began = monotonic()
   var ended = false
   defer
-    if !ended then span.queryEnd(QueryEnd(sql, n, pid, monotonic() - began, 0, "", None, true, id))
+    if not ended then span.queryEnd(QueryEnd(sql, n, pid, monotonic() - began, 0, "", None, true, id))
   val result = body()
   ended = true
   val (rows, tag) = result match
@@ -341,7 +341,7 @@ private tracedBatch(
   val began = monotonic()
   var ended = false
   defer
-    if !ended then span.batchEnd(BatchEnd(size, pid, monotonic() - began, None, true, id))
+    if not ended then span.batchEnd(BatchEnd(size, pid, monotonic() - began, None, true, id))
   val result = body()
   ended = true
   val error = result match
@@ -380,7 +380,7 @@ private tracedPrepare(
   val began = monotonic()
   var ended = false
   defer
-    if !ended then span.prepareEnd(PrepareEnd(sql, name, pid, monotonic() - began, 0, 0, None, true, id))
+    if not ended then span.prepareEnd(PrepareEnd(sql, name, pid, monotonic() - began, 0, 0, None, true, id))
   val result = body()
   ended = true
   val (params, columns) = result match
@@ -401,7 +401,7 @@ private tracedConnect(
   val began = monotonic()
   var ended = false
   defer
-    if !ended then span.connectEnd(
+    if not ended then span.connectEnd(
       ConnectEnd(config.host, config.port, config.user, database, monotonic() - began, 0, false, None, None, true, id)
     )
   val result = body()

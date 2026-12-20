@@ -128,7 +128,7 @@ private class BatchSender(
   // Asks the thread to write no statement it has not begun; a batch that does not sync each
   // statement is then ended with a Sync. Asking again does nothing.
   stop()
-    if !halt.isClosed() then halt.close()
+    if not halt.isClosed() then halt.close()
 
   // Stops the thread and waits for it: what it wrote.
   finish() -> Sent
@@ -148,7 +148,7 @@ object BatchSender
       units += 1
       val last = i == ends.length - 1
       val end = if last then out.length else ends(i)
-      if last || end - from >= ChunkBytes
+      if last or end - from >= ChunkBytes
         cuts.addOne(end)
         counts.addOne(if synced then units elif last then 1 else 0)
         from = end
@@ -179,7 +179,7 @@ private writeBatch(
   var from = 0
   var syncs = 0
   var i = 0
-  while i < cuts.length && !halt.isClosed()
+  while i < cuts.length and not halt.isClosed()
     val part = payload.slice(from, cuts(i)).toArray()
     var at = 0
     while at < part.length
@@ -199,7 +199,7 @@ private writeBatch(
     syncs += counts(i)
     from = cuts(i)
     i += 1
-  if !synced && 0 < i < cuts.length
+  if not synced and 0 < i < cuts.length
     _ = w.setTimeout(DrainLimit)
     val ended = w.write(Out().begin('S').close().toArray())
     _ = w.setTimeout(Duration(0))

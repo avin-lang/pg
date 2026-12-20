@@ -28,7 +28,7 @@ readmeCopyRows() -> Result[unit, PgError]
   val copied = scope(s ->
     s.spawn(() ->
       for i in 0 ..< 100000
-        feed.send([i % 10, Instant(1700000000000000 + long(i)), real(i)])
+        feed.send([i rem 10, Instant(1700000000000000 + long(i)), real(i)])
       feed.close())
     db.copyFrom("readings", [], feed))?
   assertEq(copied, long(100000))
@@ -86,7 +86,7 @@ readmeCopyWriters() -> Result[unit, PgError]
   assertEq(db.copyOut("copy readme_readings to stdout (format csv, header true)", counter)?, long(1000))
   assertEq(counter.lines, 1001)
   val handler: Handler = req ->
-    if req.method == "GET" && req.path == "/readings.csv" then
+    if req.method == "GET" and req.path == "/readings.csv" then
       Response.stream(200, "text/csv", w ->
         val db = testConnection().get.ok.get
         _ = db.copyOut("copy readme_readings to stdout (format csv, header true)", w)
@@ -96,7 +96,7 @@ readmeCopyWriters() -> Result[unit, PgError]
   val got = http.get(s"http://127.0.0.1:${server.port()}/readings.csv")
   server.shutdown()
   val text = got.map(r -> r.text).getOrElse("")
-  assert(text.startsWith("sensor,value\n1,0.5\n2,1\n") && text.endsWith("1000,500\n"))
+  assert(text.startsWith("sensor,value\n1,0.5\n2,1\n") and text.endsWith("1000,500\n"))
   assertEq(text.split("\n").filter(l -> l != "").length, 1001)
   db.simpleQuery("drop table readme_readings")?
   db.close()

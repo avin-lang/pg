@@ -123,7 +123,7 @@ private pairedEnds(r: Recorder) -> Vector[QueryEnd]
   for (id, e) in ends
     val s = starts.get(id).get
     assertEq((s.sql, s.paramCount, s.pid), (e.sql, e.paramCount, e.pid))
-    assert(!e.duration.isNegative)
+    assert(not e.duration.isNegative)
   ends.map(p -> p.1)
 
 // ---- Statements ----
@@ -360,7 +360,7 @@ pooled() -> Result[unit, PgError]
   assertEq(acquired.map(a -> a.0), released.map(x -> x.0))
   assertEq(acquired.length, 4)
   for (_, a) in acquired
-    assert(a.pid != 0 && a.error.isEmpty && !a.cancelled && !a.wait.isNegative)
+    assert(a.pid != 0 and a.error.isEmpty and not a.cancelled and not a.wait.isNegative)
   assertEq(acquired(0).1.pid, pid)
   assertEq(acquired(1).1.pid, pid)
   assertEq(released.map(x -> x.1.broken), [false, false, true, false])
@@ -429,7 +429,7 @@ poolCancelled() -> Result[unit, PgError]
 // Whether `ready` answers true within `limit`, looking every ten milliseconds.
 private traceWaitFor(limit: Duration, ready: () -> bool) -> bool
   val end = monotonic() + limit
-  while !ready()
+  while not ready()
     if monotonic() >= end then return false
     sleep(millis(10))
   true
@@ -469,7 +469,7 @@ poolConnectsTraced() -> Result[unit, PgError]
   assertEq(long(starts.length), made)
   assertEq(starts.map(s -> s.0).sorted, ends.map(e -> e.0).sorted)
   for (_, e) in ends
-    assert(e.pid != 0 && e.error.isEmpty && !e.cancelled)
+    assert(e.pid != 0 and e.error.isEmpty and not e.cancelled)
   assertEq(ends.map(e -> e.1.pid).toSet.size, ends.length)
   // The connection the use was lent is one of those traced, and the lend was traced too.
   assert(ends.exists(e -> e.1.pid == lentPid))
@@ -502,7 +502,7 @@ manyThreads() -> Result[unit, PgError]
   // Each thread's statements, all of them, and none twice.
   for t in 0 ..< threads
     assertEq(ends.filter(e -> e.sql == s"select $t::int8 + $$1::int8 as n").length, rounds)
-  assert(ends.forall(e -> e.rows == 1 && e.error.isEmpty))
+  assert(ends.forall(e -> e.rows == 1 and e.error.isEmpty))
   assertEq(items(r.acquireEnds).length, threads * rounds)
   assertEq(items(r.releases).length, threads * rounds)
   assert(items(r.connectEnds).length <= 4)
@@ -555,7 +555,7 @@ slowOnServer() -> Result[unit, PgError]
   assertEq(logged.length, 1)
   assert(logged(0).startsWith("slow query: "))
   assert(logged(0).endsWith(s"on backend ${c.backendPid}, 1 rows: select pg_sleep(0.3), $$1::text"))
-  assert(!logged(0).contains("hunter2"))
+  assert(not logged(0).contains("hunter2"))
   c.close()
 
 // ---- No hooks, and the batch hook's shape ----
@@ -576,8 +576,8 @@ noHooks() -> Result[unit, PgError]
   assertEq((items(r.queryEnds).length, items(r.prepareEnds).length, items(r.connectEnds).length), (0, 0, 1))
   assertEq(items(r.acquireEnds).length, 0)
   val defaults = PgConfig()
-  assert(defaults.queryTracer.isEmpty && defaults.prepareTracer.isEmpty && defaults.connectTracer.isEmpty)
-  assert(defaults.batchTracer.isEmpty && defaults.poolTracer.isEmpty && !defaults.traceParameters)
+  assert(defaults.queryTracer.isEmpty and defaults.prepareTracer.isEmpty and defaults.connectTracer.isEmpty)
+  assert(defaults.batchTracer.isEmpty and defaults.poolTracer.isEmpty and not defaults.traceParameters)
   plain.close()?
   traced.close()
 
@@ -636,7 +636,7 @@ private onlyBatch(log: BatchLog) -> (BatchStart, Vector[string], BatchEnd)
   assert(queries.forall(q -> q.0 == id))
   val end = ends(0).1
   assertEq((end.size, end.pid), (start.size, start.pid))
-  assert(!end.duration.isNegative)
+  assert(not end.duration.isNegative)
   (start, queries.map(q -> described(q.1)), end)
 
 private described(q: BatchQuery) -> string = q.error match
@@ -690,7 +690,7 @@ batchFailureTraced() -> Result[unit, PgError]
     assertEq(queries, lines)
     assertEq(end.error.flatMap(e -> e.code), Some("22012"))
     assertEq(end.error, results.failure)
-    assert(!end.cancelled)
+    assert(not end.cancelled)
     c.close()?
   Ok(())
 
@@ -788,7 +788,7 @@ manyBatchThreads() -> Result[unit, PgError]
   // Each span told exactly its own two statements.
   for (id, _) in starts
     assertEq(queries.filter(q -> q.0 == id).length, 2)
-  assert(ends.forall(e -> !e.1.cancelled && e.1.error.isEmpty))
+  assert(ends.forall(e -> not e.1.cancelled and e.1.error.isEmpty))
   assertEq(items(r.releases).length, threads * rounds)
   db.close()
   Ok(())

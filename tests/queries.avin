@@ -40,7 +40,7 @@ simpleError() -> Result[unit, PgError]
   assertEq(r.err.flatMap(e -> e.code), Some("22012"))
   // The statements ran as one transaction, so the first insert is rolled back too.
   assertEq(c.queryValue[long]("select count(*) from u"), Ok(long(0)))
-  assert(!c.inTransaction)
+  assert(not c.inTransaction)
   c.close()
 
 @test("the extended protocol: parameters, counts, and statements returning no rows")
@@ -177,7 +177,7 @@ uniqueViolation() -> Result[unit, PgError]
       assertEq(d.detail, Some("Key (email)=(ada@example.com) already exists."))
       assert(d.message.contains("duplicate key value violates unique constraint"))
       assert(d.schema.isDefined)
-      assert(d.file.isDefined && d.line.isDefined && d.routine.isDefined)
+      assert(d.file.isDefined and d.line.isDefined and d.routine.isDefined)
     _ -> fail(s"expected the server's error, found $e")
   assertEq(e.code, Some("23505"))
   assertEq(

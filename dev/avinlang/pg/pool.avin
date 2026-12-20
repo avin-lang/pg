@@ -97,7 +97,7 @@ class PgPool(
     // Set by the lease's body, which may capture only sendable values.
     val ended = AtomicCell(false)
     defer
-      if !ended.load() then span.acquireEnd(AcquireEnd(monotonic() - asked, 0, None, true, id))
+      if not ended.load() then span.acquireEnd(AcquireEnd(monotonic() - asked, 0, None, true, id))
     val result = leaseFor(timeout, l ->
       ended.store(true)
       val pid = l.resource.backendPid
@@ -228,7 +228,7 @@ object PgPool
 // Whether the idle connection `c` may be lent: it is healthy, and where it has been idle for at least
 // `pingAfter`, it answers a ping within `pingTimeout`.
 private lendable(c: Connection, pingAfter: Option[Duration], pingTimeout: Duration) -> bool
-  if !c.isHealthy then return false
+  if not c.isHealthy then return false
   pingAfter match
     Some(after) if c.idleFor >= after -> c.ping(pingTimeout).isOk
     _ -> true
@@ -238,7 +238,7 @@ private lendable(c: Connection, pingAfter: Option[Duration], pingTimeout: Durati
 // make is tried again at the next check.
 private keep(pool: Pool[Connection, PgError], stop: Channel[unit], every: Duration)
   _ = pool.warm()
-  while stop.receive(every).isEmpty && !stop.isClosed()
+  while stop.receive(every).isEmpty and not stop.isClosed()
     _ = pool.evictIdle()
     _ = pool.warm()
 
@@ -254,7 +254,7 @@ private lent[R](l: Lease[Connection], @isolating f: (Connection) -> Result[R, Pg
 
 private handBack(l: Lease[Connection])
   val c = l.resource
-  if c.isBroken || c.isClosed then l.markBroken()
+  if c.isBroken or c.isClosed then l.markBroken()
   elif c.reset().isErr then l.markBroken()
 
 private flattened[R](r: Result[Result[R, PgError], PoolError[PgError]]) -> Result[R, PgError] = r match
@@ -276,5 +276,5 @@ private poolFailure(e: PoolError[PgError]) -> PgError = e match
 // or that it cannot take the connection (class 08).
 private unreachable(e: PgError) -> bool = e match
   Io(_) -> true
-  Server(d) -> d.code.startsWith("57P") || d.code.startsWith("08")
+  Server(d) -> d.code.startsWith("57P") or d.code.startsWith("08")
   _ -> false

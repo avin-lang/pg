@@ -164,8 +164,8 @@ private forward[M: Sendable](
   val ended = actor.ended().map(_ -> false)
   val waiting = Deque[Future[bool]]()
   for event in events
-    if waiting.size >= window && !Future.first([waiting.removeHead(), ended]).await() then return
-    waiting.append(actor.ask(r -> make(event, r), AckTimeout).map(r -> !(r is Err(Ended))))
+    if waiting.size >= window and not Future.first([waiting.removeHead(), ended]).await() then return
+    waiting.append(actor.ask(r -> make(event, r), AckTimeout).map(r -> not (r is Err(Ended))))
 
 // What a listener's thread is asked to do.
 private data ListenCommand
@@ -233,7 +233,7 @@ private class ListenLoop(
     ready.send(connected())
     if conn.isEmpty then return
     deliverCaught()
-    while !stopping
+    while not stopping
       conn match
         Some(c) -> serve(c)
         None -> wait()
@@ -355,7 +355,7 @@ private class ListenLoop(
   // Delivers `n`, or drops it where the queue is full.
   private deliver(n: Notification)
     flush()
-    if pending.isEmpty && unsent == 0 && events.trySend(Notified(n)) then return
+    if pending.isEmpty and unsent == 0 and events.trySend(Notified(n)) then return
     drop(1)
 
   private drop(count: long)
@@ -364,14 +364,14 @@ private class ListenLoop(
 
   // Delivers what was held back, while there is room.
   private flush()
-    while !pending.isEmpty && events.trySend(pending(0))
+    while not pending.isEmpty and events.trySend(pending(0))
       pending = pending.drop(1)
-    if pending.isEmpty && unsent > 0 && events.trySend(Dropped(unsent)) then unsent = 0
+    if pending.isEmpty and unsent > 0 and events.trySend(Dropped(unsent)) then unsent = 0
 
   // The next event held back, if any.
   private next() -> Option[ListenEvent] =
-    if !pending.isEmpty then Some(pending(0)) elif unsent > 0 then Some(Dropped(unsent)) else None
+    if not pending.isEmpty then Some(pending(0)) elif unsent > 0 then Some(Dropped(unsent)) else None
 
   // The event `next` answered was delivered.
   private delivered()
-    if !pending.isEmpty then pending = pending.drop(1) else unsent = 0
+    if not pending.isEmpty then pending = pending.drop(1) else unsent = 0
