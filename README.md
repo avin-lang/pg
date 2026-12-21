@@ -12,12 +12,12 @@ The package's module is **`dev.avinlang.pg`**, written in Avin. A program depend
 
 ```hocon
 dependencies {
-  pg { git = "github.com/avin-lang/pg", version = "0.0.1" }
+  pg { git = "github.com/avin-lang/pg", version = "0.0.2" }
 }
 ```
 
-It brings in [json](https://github.com/avin-lang/json) 0.0.4, for `json` and `jsonb` values, and
-needs nothing else beyond the standard library.
+It needs avin 0.0.81 or later. It brings in [json](https://github.com/avin-lang/json) 0.0.10, for
+`json` and `jsonb` values, and needs nothing else beyond the standard library.
 
 ```avin
 import dev.avinlang.pg

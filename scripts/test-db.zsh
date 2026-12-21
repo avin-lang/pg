@@ -23,6 +23,7 @@ setopt NO_NOMATCH
 
 action=${1:-start}
 root=${2:-${PG_TEST_DIR:-${0:A:h:h}/.pg-test}}
+root=${root:A}
 data=$root/data
 if [[ -f $root/port ]]; then
   port=$(<$root/port)
