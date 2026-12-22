@@ -27,7 +27,7 @@ impl QueryResult
 
 private affectedBy(tag: string) -> long
   val space = tag.lastIndexOf(" ")
-  if space < 0 then 0 else tag.slice(space + 1, tag.byteLength).toLongOption().getOrElse(0)
+  if space < 0 then 0 else tag.slice(space + 1, tag.byteLength).toLongOption.getOrElse(0)
 
 // A value sent as the type `oid` names, `0` leaving the type to the server: `Typed(3802,
 // PgText("{}"))` sends text as `jsonb`. Every parameter is bound as one, and since it is plain data
@@ -1161,8 +1161,8 @@ private diagnosticOf(m: Message) -> Diagnostic
       'M' -> d with {message = text}
       'D' -> d with {detail = Some(text)}
       'H' -> d with {hint = Some(text)}
-      'P' -> d with {position = text.toIntOption()}
-      'p' -> d with {internalPosition = text.toIntOption()}
+      'P' -> d with {position = text.toIntOption}
+      'p' -> d with {internalPosition = text.toIntOption}
       'q' -> d with {internalQuery = Some(text)}
       'W' -> d with {where = Some(text)}
       's' -> d with {schema = Some(text)}
@@ -1171,7 +1171,7 @@ private diagnosticOf(m: Message) -> Diagnostic
       'd' -> d with {dataType = Some(text)}
       'n' -> d with {constraint = Some(text)}
       'F' -> d with {file = Some(text)}
-      'L' -> d with {line = text.toIntOption()}
+      'L' -> d with {line = text.toIntOption}
       'R' -> d with {routine = Some(text)}
       _ -> d
   finished(d, localized)

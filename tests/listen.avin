@@ -154,7 +154,7 @@ manySenders() -> Result[unit, PgError]
   assertEq(seen.distinct.length, threads * each)
   // Each sender's notifications arrive in the order it sent them.
   for t in 0 ..< threads
-    val mine = seen.filter(p -> p.startsWith(s"$t:")).map(p -> p.slice(p.indexOf(":") + 1, p.byteLength).toInt())
+    val mine = seen.filter(p -> p.startsWith(s"$t:")).map(p -> p.slice(p.indexOf(":") + 1, p.byteLength).toInt)
     assertEq(mine, (0 ..< each).toVector)
   assertEq(l.dropped, long(0))
   l.close()

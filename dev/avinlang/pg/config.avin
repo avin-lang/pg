@@ -202,7 +202,7 @@ private hostOf(entry: string) -> Result[Host, PgError]
     Host(entry.slice(0, colon), portOf(entry.slice(colon + 1, entry.byteLength))?)
   )
 
-private portOf(text: string) -> Result[int, PgError] = text.toIntOption() match
+private portOf(text: string) -> Result[int, PgError] = text.toIntOption match
   Some(n) if 0 < n <= 65535 -> Ok(n)
   _ -> Err(Config(s"the port `$text` is not one from 1 to 65535"))
 
@@ -262,10 +262,10 @@ private option(config: PgConfig, name: string, value: string) -> Result[PgConfig
     Ok(pem) -> Ok(config with {rootCertificate = Some(pem)})
     Err(e) -> Err(Config(s"sslrootcert: ${e.message}"))
   "application_name" -> Ok(config with {applicationName = Some(value)})
-  "connect_timeout" -> value.toIntOption() match
+  "connect_timeout" -> value.toIntOption match
     Some(n) -> Ok(config with {connectTimeout = if n > 0 then Some(n.seconds) else None})
     None -> Err(Config(s"connect_timeout `$value` is not a whole number of seconds"))
-  "statement_cache_size" -> value.toIntOption() match
+  "statement_cache_size" -> value.toIntOption match
     Some(n) -> if n >= 0 then Ok(config with {statementCacheSize = n}) else Err(
       Config("statement_cache_size is negative")
     )

@@ -35,7 +35,7 @@ private class Scram(private val password: string)
       elif part.startsWith("s=")
         salt = fromBase64(part.slice(2, part.byteLength)).mapErr(_ -> Auth("the server's SCRAM salt is not base64"))?
       elif part.startsWith("i=")
-        iterations = part.slice(2, part.byteLength).toIntOption().getOrElse(0)
+        iterations = part.slice(2, part.byteLength).toIntOption.getOrElse(0)
     if not combined.startsWith(nonce) or combined.byteLength <= nonce.byteLength then return Err(
       Auth("the server's SCRAM nonce does not extend this client's")
     )

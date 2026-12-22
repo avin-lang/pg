@@ -284,7 +284,7 @@ private numericToBinary(out: Out, n: BigDecimal)
   val groups = Buffer[int]()
   var at = 0
   while at < all.byteLength
-    groups.addOne(all.slice(at, at + 4).toInt())
+    groups.addOne(all.slice(at, at + 4).toInt)
     at += 4
   var weight = whole.byteLength / 4 - 1
   var first = 0
@@ -347,7 +347,7 @@ private decodeText(oid: int, text: string) -> PgValue = textValue(oid, text).get
 
 private textValue(oid: int, text: string) -> Option[PgValue] = oid match
   16 -> if text == "t" then Some(PgBool(true)) elif text == "f" then Some(PgBool(false)) else None
-  21 | 23 | 20 | 26 -> text.toLongOption().map(n -> PgInt(n))
+  21 | 23 | 20 | 26 -> text.toLongOption.map(n -> PgInt(n))
   700 | 701 -> realOfText(text).map(x -> PgReal(x))
   1700 -> BigDecimal.parse(text).map(n -> PgNumeric(n))
   25 | 1042 | 1043 | 19 | 18 -> Some(PgText(text))
@@ -381,7 +381,7 @@ private realOfText(text: string) -> Option[real]
 realOfText("NaN") = Some(real.NaN)
 realOfText("Infinity") = Some(real.PositiveInfinity)
 realOfText("-Infinity") = Some(real.NegativeInfinity)
-realOfText(text) = text.toRealOption()
+realOfText(text) = text.toRealOption
 
 // An array written as text, `{1,2,NULL}`, `{"a b","c\"d"}`, `{{1,2},{3,4}}`, with its bounds before
 // it where they do not start at 1 (`[0:1]={1,2}`).
