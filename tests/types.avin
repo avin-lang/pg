@@ -119,7 +119,7 @@ numerics() -> Result[unit, PgError]
   val huge = BigDecimal("123456789012345678901234567890123456789012345678901234567890.000000000000000000000000000001")
   for n in [BigDecimal("0"), BigDecimal("19.99"), BigDecimal("-0.001"), huge, -huge]
     assertEq(echo(c, n), Ok(n))
-  assertEq(binaryOf[BigDecimal](c, "1.50::numeric(10,2)").map(n -> n.toString()), Ok("1.50"))
+  assertEq(binaryOf[BigDecimal](c, "1.50::numeric(10,2)").map(n -> n.toString), Ok("1.50"))
   assertEq(textOf[BigDecimal](c, "1e-20::numeric"), Ok(BigDecimal("0.00000000000000000001")))
   // An integer column reads as a BigDecimal too.
   assertEq(binaryOf[BigDecimal](c, "42"), Ok(BigDecimal(42)))
@@ -165,7 +165,7 @@ uuids() -> Result[unit, PgError]
   for x in [u, Uuid.Nil, Uuid.Max]
     assertEq(echo(c, x), Ok(x))
   assertEq(textOf[Uuid](c, s"'$u'::uuid"), Ok(u))
-  assertEq(c.queryValue[string]("select $1::uuid::text", u), Ok(u.toString()))
+  assertEq(c.queryValue[string]("select $1::uuid::text", u), Ok(u.toString))
   c.close()
 
 @test("dates, times and timestamps: the epochs, before 1970, fractions and the infinities")
@@ -301,7 +301,7 @@ nulls() -> Result[unit, PgError]
   assertEq(echo(c, none), Ok(None))
   assertEq(c.queryValue[Option[int]]("select $1::int", none), Ok(None))
   assertEq(
-    c.queryValue[int]("select null::int").err.map(e -> e.toString()),
+    c.queryValue[int]("select null::int").err.map(e -> e.toString),
     Some("cannot read column `int4`: it is NULL; read it as an Option")
   )
   assertEq(textOf[Option[long]](c, "null::bigint"), Ok(None))
@@ -314,14 +314,14 @@ wrongType() -> Result[unit, PgError]
     None -> return Ok(())
   val row = c.queryOne("select 1 as n, 'x' as s")?.get
   assertEq(
-    row.get[string]("n").err.map(e -> e.toString()),
+    row.get[string]("n").err.map(e -> e.toString),
     Some("cannot read column `n`: it holds an integer (integer), which is not the type asked for")
   )
   assertEq(
-    row.get[int]("missing").err.map(e -> e.toString()),
+    row.get[int]("missing").err.map(e -> e.toString),
     Some("cannot read column `missing`: the result has no such column")
   )
-  assertEq(row.get[int](2).err.map(e -> e.toString()), Some("cannot read column `#2`: the row has 2 columns"))
+  assertEq(row.get[int](2).err.map(e -> e.toString), Some("cannot read column `#2`: the row has 2 columns"))
   assertEq(row.get[int](0), Ok(1))
   assertEq(row.get[PgValue](0), Ok(PgInt(1)))
   assertEq(row.names, ["n", "s"])

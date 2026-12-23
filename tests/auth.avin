@@ -37,7 +37,7 @@ scramRefused()
     Some(r) -> r
     None -> return
   assertEq(wrong.err.flatMap(e -> e.code), Some("28P01"))
-  assert(wrong.err.get.toString().contains("password authentication failed"))
+  assert(wrong.err.get.toString.contains("password authentication failed"))
   assertEq(whoAmI("nobody_at_all", Some("x")).get.err.flatMap(e -> e.code), Some("28P01"))
 
 @test("a server that asks for a password when none was given")
@@ -103,4 +103,4 @@ noDatabase()
 nothingListening()
   if testUrl().isEmpty then return
   val r = pg.connect("postgres://u:p@127.0.0.1:1/x?sslmode=disable")
-  assert(r.err.get.toString().startsWith("the connection to the server failed: cannot connect to 127.0.0.1:1"))
+  assert(r.err.get.toString.startsWith("the connection to the server failed: cannot connect to 127.0.0.1:1"))

@@ -189,14 +189,14 @@ everyTypeRoundTrip() -> Result[unit, PgError]
   assertEq(first.get[int]("i2"), Ok(-32768))
   assertEq(first.get[long]("i8"), Ok(long.MinValue))
   assertEq(first.get[long]("o"), Ok(long(4294967295)))
-  assertEq(first.get[BigDecimal]("n").map(n -> n.toString()), Ok("-12345.6789"))
+  assertEq(first.get[BigDecimal]("n").map(n -> n.toString), Ok("-12345.6789"))
   assertEq(first.get[string]("t"), Ok("héllo ☕"))
   assertEq(first.get[Uuid]("u"), Ok(u))
-  assertEq(first.get[Vector[BigDecimal]]("an").map(v -> v.map(n -> n.toString())), Ok(["1.10", "-2"]))
+  assertEq(first.get[Vector[BigDecimal]]("an").map(v -> v.map(n -> n.toString)), Ok(["1.10", "-2"]))
   assertEq(first.get[Vector[string]]("at"), Ok(["a", "b,c", "\"q\""]))
   assertEq(out(0).get[Date]("d"), Ok(Date.Max))
   assertEq(out(0).get[Instant]("tz"), Ok(Instant.Min))
-  assertEq(out(0).get[BigDecimal]("n").map(n -> n.toString()), Ok("0.000000000000000000001"))
+  assertEq(out(0).get[BigDecimal]("n").map(n -> n.toString), Ok("0.000000000000000000001"))
   assert(out(2).values.forall(v -> v == PgNull))
   Ok(())
 
@@ -243,7 +243,7 @@ numericAndTime() -> Result[unit, PgError]
   val queried = c.query("select k, n, tm from copy_numeric order by k")?
   assertEq(back.map(r -> r.values), queried.map(r -> r.values))
   for i in texts.indices
-    assertEq(back(i).get[BigDecimal]("n").map(n -> n.toString()), Ok(BigDecimal(texts(i)).toString()))
+    assertEq(back(i).get[BigDecimal]("n").map(n -> n.toString), Ok(BigDecimal(texts(i)).toString))
   val n = back.length
   assertEq(back(n - 3).values(1), PgOther(1700, "NaN"))
   assertEq(back(n - 3).values(2), PgOther(1083, "24:00:00"))

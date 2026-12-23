@@ -67,13 +67,13 @@ extendedProtocol() -> Result[unit, PgError]
   assertEq(c.queryOne("select name from items where id = $1", 99)?, None)
   assertEq(c.queryValue[long]("select count(*) from items"), Ok(long(2)))
   assertEq(
-    c.queryValue[long]("select 1 where false").err.map(e -> e.toString()),
+    c.queryValue[long]("select 1 where false").err.map(e -> e.toString),
     Some("cannot read column `#0`: the statement returned no rows")
   )
   assertEq(c.execute("delete from items"), Ok(long(2)))
   // A statement's parameters must all be given.
   assertEq(
-    c.query("select $1::int, $2::int", 1).err.map(e -> e.toString()),
+    c.query("select $1::int, $2::int", 1).err.map(e -> e.toString),
     Some("bad connection settings: the statement has 2 parameters and 1 were given")
   )
   c.close()
@@ -181,7 +181,7 @@ uniqueViolation() -> Result[unit, PgError]
     _ -> fail(s"expected the server's error, found $e")
   assertEq(e.code, Some("23505"))
   assertEq(
-    e.toString(),
+    e.toString,
     "the server answered ERROR 23505: duplicate key value violates unique constraint \"people_email_key\""
   )
   // The connection is ready for the next statement.

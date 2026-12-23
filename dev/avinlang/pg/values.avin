@@ -253,7 +253,7 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
   var integer = ""
   var k = 0
   while k <= weight
-    integer += group(k).toString().padStart(4, '0')
+    integer += group(k).toString.padStart(4, '0')
     k += 1
   while integer.byteLength > 1 and integer.startsWith("0")
     integer = integer.slice(1, integer.byteLength)
@@ -261,7 +261,7 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
   var fraction = ""
   var j = weight + 1
   while fraction.byteLength < scale
-    fraction += group(j).toString().padStart(4, '0')
+    fraction += group(j).toString.padStart(4, '0')
     j += 1
   val text = (if sign == NumericNegative then "-" else "") + integer + (
     if scale > 0 then "." + fraction.slice(0, scale) else ""
@@ -271,7 +271,7 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
 // `n` in binary: its digits in groups of four from the decimal point, the leading and trailing zero
 // groups left out, each group a base-10000 digit.
 private numericToBinary(out: Out, n: BigDecimal)
-  var digits = n.unscaled.abs.toString()
+  var digits = n.unscaled.abs.toString
   var scale = n.scale
   if scale < 0
     digits = digits + "0".repeat(-scale)
@@ -501,18 +501,18 @@ private microsOfInstant(t: Instant) -> Option[long]
 private textOf(v: PgValue) -> Result[string, string] = v match
   PgNull -> Err("NULL has no text")
   PgBool(b) -> Ok(if b then "t" else "f")
-  PgInt(n) -> Ok(n.toString())
+  PgInt(n) -> Ok(n.toString)
   PgReal(x) -> Ok(realText(x))
-  PgNumeric(n) -> Ok(n.toString())
+  PgNumeric(n) -> Ok(n.toString)
   PgText(s) -> Ok(s)
   PgBytes(b) -> Ok("\\x" + toHex(b))
-  PgUuid(u) -> Ok(u.toString())
-  PgDate(d) -> Ok(if d == Date.Max then "infinity" elif d == Date.Min then "-infinity" else d.toString())
-  PgTime(t) -> Ok(t.toString())
+  PgUuid(u) -> Ok(u.toString)
+  PgDate(d) -> Ok(if d == Date.Max then "infinity" elif d == Date.Min then "-infinity" else d.toString)
+  PgTime(t) -> Ok(t.toString)
   PgTimestamp(t) -> Ok(
     if t == DateTime.Max then "infinity" elif t == DateTime.Min then "-infinity" else s"${t.date} ${t.time}"
   )
-  PgTimestamptz(t) -> Ok(if t == Instant.Max then "infinity" elif t == Instant.Min then "-infinity" else t.toString())
+  PgTimestamptz(t) -> Ok(if t == Instant.Max then "infinity" elif t == Instant.Min then "-infinity" else t.toString)
   PgJson(j) -> Ok(j.render)
   PgArray(_, items) -> arrayText(items)
   PgOther(_, text) -> Ok(text)
@@ -521,7 +521,7 @@ private realText(x: real) -> string =
   if x.isNaN then "NaN"
   elif x == real.PositiveInfinity then "Infinity"
   elif x == real.NegativeInfinity then "-Infinity"
-  else x.toString()
+  else x.toString
 
 private arrayText(items: Vector[PgValue]) -> Result[string, string]
   val parts = Buffer[string]()

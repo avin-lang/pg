@@ -49,7 +49,7 @@ requireUntrusted()
     Ok(_) -> fail("expected a refused certificate, and it connected")
   // With only the machine's authorities, too.
   assert(
-    pg.connect(testUrl("sslmode=require").get).err.get.toString().startsWith(
+    pg.connect(testUrl("sslmode=require").get).err.get.toString.startsWith(
       "TLS with the server failed: certificate refused"
     )
   )
@@ -94,15 +94,15 @@ preferred() -> Result[unit, PgError]
 badSettings()
   if testUrl().isEmpty then return
   assert(
-    pg.connect(testUrl("sslmode=require&sslrootcert=/no/such/file.pem").get).err.get.toString().startsWith(
+    pg.connect(testUrl("sslmode=require&sslrootcert=/no/such/file.pem").get).err.get.toString.startsWith(
       "bad connection settings: sslrootcert: cannot read /no/such/file.pem"
     )
   )
   assertEq(
-    pg.connect(testUrl("sslmode=verify-ca").get).err.map(e -> e.toString()),
+    pg.connect(testUrl("sslmode=verify-ca").get).err.map(e -> e.toString),
     Some("bad connection settings: sslmode `verify-ca` is not one of disable, prefer, require and verify-full")
   )
   assertEq(
-    pg.connect(testUrl("sslmode=allow").get).err.map(e -> e.toString()),
+    pg.connect(testUrl("sslmode=allow").get).err.map(e -> e.toString),
     Some("bad connection settings: sslmode `allow` is not one of disable, prefer, require and verify-full")
   )
