@@ -112,7 +112,7 @@ cancelled, and a failed rollback marks the connection broken.
 
 ## A transaction's body may answer errors of the program's own
 
-Proposed 2026-12-24, after `avin.sqlite`, whose reasons for the form hold here: an overload beside the
+Settled on the user's delegation 2026-12-24, after `avin.sqlite`, whose reasons for the form hold here: an overload beside the
 first, `transaction[T, E](f: (Connection) -> Result[T, E]) -> Result[T, PgError | E]`, the same on a
 pool for `transaction(f)`, `use(f)` and `use(timeout, f)`, so a body with only the driver's errors
 is written and inferred as before. A pool's failure is a `PgError` in the union, never an `E`.
@@ -445,7 +445,7 @@ caller sees every failure (pgx's pool does not retry either; `database/sql` does
 
 ## A session that ends during a request answers what the server said
 
-Proposed 2026-12-24. A FATAL or PANIC error is the request's answer as soon as it is read, `Server`
+Settled on the user's delegation 2026-12-24. A FATAL or PANIC error is the request's answer as soon as it is read, `Server`
 with its code, and the connection is broken; the client does not wait for the server to hang up, nor
 answer the `Io` of the hang-up. Where the server sent an error of any severity for the request and
 then hung up, that first error is the answer, as it is where the session goes on. `Io` is left for a
