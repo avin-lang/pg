@@ -9,8 +9,8 @@ import avin.time.millis
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Connection, NotSent, PgConfig, PgError, PgPool, PoolBusy, PoolClosed, PoolTimedOut, RolledBack,
-  Server
+  Connection, Io, NotSent, PgConfig, PgError, PgPool, PoolBusy, PoolClosed, PoolTimedOut,
+  RolledBack, Server
 }
 
 private data Booking(seats: int)
@@ -35,10 +35,16 @@ private refusedWith(code: string) -> Vector[byte] =
   msg('E', cstr("SERROR") ++ cstr("VERROR") ++ cstr(s"C$code") ++ cstr("Mrefused") ++ [byte(0)])
 
 // Runs `use` on a connection to a server that answers each statement in turn with one of `answers`,
-// and answers what `use` did with the statements the server was sent.
-private asked[T](answers: Vector[Vector[byte]], use: (Connection) -> T) -> (T, Vector[string])
+// and answers what `use` did with the statements the server was sent. The server hangs up on the
+// statement after them where `hangsUp`.
+private asked[T](
+    answers: Vector[Vector[byte]],
+    use: (Connection) -> T,
+    hangsUp: bool = false,
+) -> (T, Vector[string])
   val r = Recorder()
   val steps = [ReadUntyped, Send(started)] ++ answers.flatMap(a -> [ReadTyped, Send(a)])
+    ++ (if hangsUp then [ReadTyped, HangUp] else [])
   val answer = withServer(steps, port ->
     val c = pg.connect(config(port) with {queryTracer = Some(r)}).getOrElse(fail("not connected"))
     val v = use(c)
@@ -131,19 +137,19 @@ endedBeforeRollback()
 
 @test("where the body met the session's end itself, its error stands: nothing is left to roll back")
 endedInBody()
-  val (own, sent) = asked([begun, fatal()], c ->
+  val (own, sent) = asked([begun], hangsUp = true, use = c ->
     val r = c.transaction[int, Refusal](tx ->
       tx.simpleQuery("select 1")?
       Ok(1))
     assert(c.isBroken)
     r)
-  assert(own is Err(Failed(Server(_))))
+  assert(own is Err(Failed(Io(_))))
   assertEq(sent, ["BEGIN", "select 1"])
-  val (plain, _) = asked([begun, fatal()], c ->
+  val (plain, _) = asked([begun], hangsUp = true, use = c ->
     c.transaction(tx ->
       tx.simpleQuery("select 1")?
       Ok(1)))
-  assertEq(plain.err.flatMap(e -> e.code), Some("57P01"))
+  assert(plain is Err(Io(_)))
   assert(not plain.err.get.safeToRetry)
   // A body that closed the connection ended the session too.
   val (closed, _) = asked([begun], c ->
