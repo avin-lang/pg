@@ -232,11 +232,12 @@ impl Connection
       // After an error the server has left copy-in mode and sends ReadyForQuery unasked.
       if failure.isEmpty
         aborted match
-          Some(e) -> send(Out().begin('f').cstring(e.message).close())?
+          // The answer is `e`, whatever becomes of the connection.
+          Some(e) -> if send(Out().begin('f').cstring(e.message).close()).isErr then return Err(e)
           None -> send(Out().begin('c').close())?
       copying = false
     while not answered
-      val m = receive()?
+      val m = receive().mapErr(e -> aborted.getOrElse(e))?
       m.kind match
         'C' -> tag = In(m.body).cstring()
         'E' -> if failure.isEmpty then failure = Some(Server(diagnosticOf(m)))

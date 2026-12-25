@@ -91,6 +91,9 @@ class Connection(
   private var broken = false
   // What the server ended the session with, found while the connection was idle and not yet answered.
   private var ended: Option[PgError] = None
+  // The first error the server sent since its last ReadyForQuery, or since the request began: what a
+  // request answers where the connection ends before the server is ready again.
+  private var said: Option[PgError] = None
   private var closed = false
   // Set while a request's answer is being read, so a cancellation in the middle knows to drain it.
   private var awaiting = false
@@ -609,7 +612,7 @@ class Connection(
           return Err(e)
       if not going then break
       done += 1
-    sent()?
+    sent().mapErr(lastWords)?
     settle()
 
   // Waits for the batch's writing thread, where there is one, stopping it first: owes no
@@ -738,7 +741,8 @@ class Connection(
       Err(Server(d)) ->
         if isStale(d) and statement.name != ""
           forget(cacheKey(sql, params.map(p -> p.oid)))
-          if status == 'I' then return runPrepared(statementFor(sql, params)?, params)
+          if status == 'I' and not broken
+            return runPrepared(statementFor(sql, params)?, params)
         Err(Server(d))
       other -> other
 
@@ -862,6 +866,7 @@ class Connection(
       ended = None
       return Err(if found is Some(f) then NotSent(f) else Closed)
     if awaiting then return Ok(())
+    said = None
     if not tidying then beforeDeadline()?
     drained() match
       Some(failure) ->
@@ -869,7 +874,8 @@ class Connection(
         Err(if status == 'I' and depth == 0 then NotSent(failure) else failure)
       None -> Ok(())
 
-  // Sends `out`; a failure breaks the connection.
+  // Sends `out`; a failure breaks the connection, and is what the server said as it ended the session
+  // where that can still be read.
   private send(out: Out) -> Result[unit, PgError]
     writing = true
     val written = output.write(out.toArray())
@@ -878,7 +884,17 @@ class Connection(
       Ok(_) -> Ok(())
       Err(e) ->
         broken = true
-        Err(Io(e))
+        Err(lastWords(Io(e)))
+
+  // What to answer for `e`, a write that failed because the connection had ended: the error the server
+  // sent before it hung up, read from what has arrived, or `e` where it said nothing.
+  private lastWords(e: PgError) -> PgError
+    while reader.pending or input.readable()
+      if receive() is Err(last)
+        return last match
+          Server(_) -> last
+          _ -> e
+    said.getOrElse(e)
 
   // Fails with `e` and breaks the connection, as an answer the protocol does not allow does.
   private broke[T](e: PgError) -> Result[T, PgError]
@@ -886,16 +902,24 @@ class Connection(
     Err(e)
 
   // The next message, with the ones that can come at any time dealt with on the way. A failure to
-  // read breaks the connection.
+  // read breaks the connection, and so does a FATAL error, after which the server hangs up. Either
+  // way the answer is the first error the server sent for the request, or, where it sent none, the
+  // failure to read.
   private receive() -> Result[Message, PgError]
     while true
       val m = reader.next() match
         Ok(m) -> m
         Err(e) ->
           broken = true
-          return Err(e)
+          return Err(said.getOrElse(e))
       heard = monotonic()
-      if not asynchronous(m) then return Ok(m)
+      if not asynchronous(m)
+        if m.kind == 'Z' then said = None
+        if m.kind == 'E'
+          val d = diagnosticOf(m)
+          if said.isEmpty then said = Some(Server(d))
+          if d.severity == "FATAL" or d.severity == "PANIC" then return broke(said.get)
+        return Ok(m)
     Err(Protocol("unreachable"))
 
   // Deals with `m` where it is a message that can come at any time, and answers whether it was: a
@@ -916,9 +940,10 @@ class Connection(
     _ -> false
 
   // Sends `out` and reads the answer up to ReadyForQuery, giving each message other than an error to
-  // `handle` with whether an error has already come. The first error is the answer; a protocol
-  // error from `handle` breaks the connection. Where the thread is cancelled while it waits, the
-  // server is asked to cancel and the answer is read to its end.
+  // `handle` with whether an error has already come. The first error is the answer, whether or not
+  // the server hangs up after it; a protocol error from `handle` breaks the connection. Where the
+  // thread is cancelled while it waits, the server is asked to cancel and the answer is read to its
+  // end.
   private exchange(
       out: Out,
       handle: (Message, bool) -> Result[unit, PgError],

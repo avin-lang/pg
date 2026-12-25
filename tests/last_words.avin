@@ -1,0 +1,417 @@
+module tests
+
+// What the server says before it ends a session in the middle of a request is the request's answer,
+// the connection is broken, and nothing about it is safe to run again: during a statement, a batch, a
+// transaction's own statements, a COPY and a connect. A server that hangs up saying nothing is still
+// `Io`. The scripted server ends sessions at chosen messages; the real one with
+// `pg_terminate_backend`.
+
+import avin.threads.sleep
+import avin.time.millis
+import dev.avinlang.pg
+
+import dev.avinlang.pg.{
+  Atomic, Batch, BatchMode, Closed, Connection, Independent, Io, NotSent, PgError, PgPool, Server
+}
+
+// A RowDescription of one text column, `n`, and a row of it.
+private val oneColumn =
+  msg(
+    'T',
+    [byte(0), byte(1)]
+      ++ cstr("n")
+      ++ int32(0)
+      ++ [byte(0), byte(0)]
+      ++ int32(25)
+      ++ [byte(255), byte(255)]
+      ++ int32(-1)
+      ++ [byte(0), byte(0)],
+  )
+
+private val oneRow = msg('D', [byte(0), byte(1)] ++ int32(1) ++ "x".bytes)
+
+// The start of a COPY in, and of one out, of one text column.
+private val copyInBegins = msg('G', [byte(0), byte(0), byte(1), byte(0), byte(0)])
+private val copyOutBegins = msg('H', [byte(0), byte(0), byte(1), byte(0), byte(0)])
+
+// The answers to a Bind and Execute, and to a Parse, Bind, Describe and Execute.
+private val ran = msg('2', []) ++ msg('C', cstr("INSERT 0 1"))
+
+private val ranUnnamed = msg('1', [])
+  ++ msg('2', [])
+  ++ msg('n', [])
+  ++ msg('C', cstr("INSERT 0 1"))
+
+// The server's last act on a connection: `bytes`, and then the end of it.
+private lastly(bytes: Vector[byte]) -> Vector[Step] = [Send(bytes), HangUp]
+
+// Asserts that `r` failed with the server's error `code`, that it is not safe to run again, and that
+// `c` is broken and says so to the next request.
+private assertSaid[T](c: Connection, r: Result[T, PgError], code: string)
+  r match
+    Err(Server(d)) -> assertEq(d.code, code)
+    Err(e) -> assert(false, s"not Server: ${e.message}")
+    Ok(_) -> assert(false, "did not fail")
+  assert(not r.err.get.safeToRetry)
+  assert(c.isBroken)
+  assertEq(c.simpleQuery("select 1").err, Some(Closed))
+
+// Runs a simple query the server answers with `last`.
+private queryAnswered(
+    last: Vector[Step],
+    check: (Connection, Result[Vector[pg.QueryResult], PgError]) -> unit,
+) -> Result[unit, PgError] =
+  connectTo([ReadUntyped, Send(started), ReadTyped] ++ last, use = c ->
+    check(c, c.simpleQuery("update accounts set balance = 0"))
+    Ok(()))
+
+@test("a FATAL in the middle of a statement is its answer, whatever came before it")
+fatalMidStatement() -> Result[unit, PgError]
+  val said = (c: Connection, r: Result[Vector[pg.QueryResult], PgError]) ->
+    assertSaid(c, r, "57P01")
+  queryAnswered(lastly(fatal()), said)?
+  // Read together with rows, and after them.
+  queryAnswered(lastly(oneColumn ++ oneRow ++ oneRow ++ fatal()), said)?
+  queryAnswered([Send(oneColumn ++ oneRow), Pause(millis(100))] ++ lastly(fatal()), said)?
+  // After the command tag: the statement ran, so it is not safe to run again.
+  queryAnswered(lastly(msg('C', cstr("UPDATE 1")) ++ fatal()), said)?
+  // The server need not have hung up yet.
+  queryAnswered([Send(fatal())], said)
+
+@test("an ERROR before the end of the session is the statement's answer, with a FATAL after it or nothing")
+errorThenEnd() -> Result[unit, PgError]
+  val said = (c: Connection, r: Result[Vector[pg.QueryResult], PgError]) ->
+    assertSaid(c, r, "23505")
+  queryAnswered(lastly(refusedWith("23505") ++ fatal()), said)?
+  queryAnswered(lastly(refusedWith("23505")), said)
+
+@test("an error whose severity is not known for FATAL, a localized one, is the answer once the server hangs up")
+localizedFatal() -> Result[unit, PgError]
+  val fatale = msg('E', cstr("SFATALE") ++ cstr("C57P01") ++ cstr("Mfin") ++ [byte(0)])
+  queryAnswered(lastly(fatale), (c, r) -> assertSaid(c, r, "57P01"))
+
+@test("a PANIC ends the session as a FATAL does")
+panics() -> Result[unit, PgError]
+  val panic =
+    msg('E', cstr("SPANIC") ++ cstr("VPANIC") ++ cstr("CXX000") ++ cstr("Mgone") ++ [byte(0)])
+  queryAnswered([Send(panic)], (c, r) -> assertSaid(c, r, "XX000"))
+
+@test("a server that hangs up saying nothing, or half a message, is Io")
+saysNothing() -> Result[unit, PgError]
+  val silent = (c: Connection, r: Result[Vector[pg.QueryResult], PgError]) ->
+    assert(r is Err(Io(_)))
+    assert(not r.err.get.safeToRetry)
+    assert(c.isBroken)
+  queryAnswered([HangUp], silent)?
+  queryAnswered(lastly(oneColumn ++ oneRow), silent)?
+  queryAnswered(lastly(fatal().take(20)), silent)
+
+@test("a FATAL sent while a request is still being written is the answer, though the write fails")
+fatalMidWrite() -> Result[unit, PgError]
+  // Far more than the sockets hold, and the server reads none of it.
+  val text = "x".repeat(1 << 24)
+  for _ in 0..<5
+    connectTo([ReadUntyped, Send(started), Pause(millis(200))] ++ lastly(fatal()), use = c ->
+      assertSaid(c, c.simpleQuery(text), "57P01")
+      Ok(()))?
+  connectTo([ReadUntyped, Send(started), Pause(millis(200)), HangUp], use = c ->
+    assert(c.simpleQuery(text) is Err(Io(_)))
+    assert(c.isBroken)
+    Ok(()))
+
+@test("an error answered in an earlier request is not the answer to a later one's hang-up")
+earlierError() -> Result[unit, PgError]
+  val steps = [
+    ReadUntyped,
+    Send(started),
+    ReadTyped,
+    Send(refusedWith("22012") ++ ready),
+    ReadTyped,
+    HangUp,
+  ]
+  connectTo(steps, use = c ->
+    assertEq(c.simpleQuery("select 1 / 0").err.flatMap(e -> e.code), Some("22012"))
+    assert(not c.isBroken)
+    assert(c.simpleQuery("select 1") is Err(Io(_)))
+    Ok(()))
+
+@test("a FATAL while a statement is prepared, and while a prepared one runs")
+fatalExtended() -> Result[unit, PgError]
+  val sent = [ReadTyped, ReadTyped, ReadTyped]
+  connectTo([ReadUntyped, Send(started)] ++ sent ++ lastly(fatal()), use = c ->
+    assertSaid(c, c.query("select 1"), "57P01")
+    Ok(()))?
+  val prepared = msg('1', []) ++ msg('t', [byte(0), byte(0)]) ++ msg('n', []) ++ ready
+  // A cached statement the server calls unknown as it hangs up is not prepared again.
+  for (last, code) in [(ran ++ fatal(), "57P01"), (refusedWith("26000"), "26000")]
+    connectTo([ReadUntyped, Send(started)] ++ sent ++ [Send(prepared)] ++ sent ++ lastly(last), use = c ->
+      assertSaid(c, c.execute("insert into ledger values (1)"), code)
+      Ok(()))?
+  Ok(())
+
+// ---- Batches ----
+
+// Runs a batch of two statements, each sent unprepared, the server answering with `last` once it has
+// read all of it.
+private batchAnswered(
+    mode: BatchMode,
+    last: Vector[byte],
+    check: (Connection, Result[pg.BatchResults, PgError]) -> unit,
+) -> Result[unit, PgError]
+  // Parse, Bind, Describe and Execute for each statement, and one Sync, or one for each.
+  val messages = if mode == Atomic then 9 else 10
+  val steps = [ReadUntyped, Send(started)]
+    ++ (0..<messages).map(_ -> ReadTyped).toVector
+    ++ lastly(last)
+  withServer(steps, port ->
+    val c = pg.connect(config(port) with {pgbouncer = true})?
+    check(c, c.sendBatch(Batch().queue("insert 1").queue("insert 2"), mode))
+    _ = c.close()
+    Ok(()))
+
+@test("a FATAL in a batch is the batch's answer, before its first statement, between two, and at its end")
+fatalInBatch() -> Result[unit, PgError]
+  val said = (c: Connection, r: Result[pg.BatchResults, PgError]) -> assertSaid(c, r, "57P01")
+  batchAnswered(Atomic, fatal(), said)?
+  batchAnswered(Atomic, ranUnnamed ++ fatal(), said)?
+  batchAnswered(Atomic, ranUnnamed ++ ranUnnamed ++ fatal(), said)?
+  batchAnswered(Independent, fatal(), said)?
+  batchAnswered(Independent, ranUnnamed ++ ready ++ fatal(), said)?
+  // An error answered for one statement is that statement's alone, not the batch's.
+  batchAnswered(Independent, refusedWith("23505") ++ ready ++ fatal(), said)?
+  batchAnswered(Independent, ranUnnamed ++ ready ++ ranUnnamed ++ fatal(), said)
+
+@test("a batch cut off with nothing said is Io")
+silentBatch() -> Result[unit, PgError]
+  batchAnswered(Independent, refusedWith("23505") ++ ready, (c, r) ->
+    assert(r is Err(Io(_)))
+    assert(c.isBroken))
+
+@test("a FATAL while a batch's statements are prepared is the batch's answer")
+fatalPreparingBatch() -> Result[unit, PgError]
+  connectTo([ReadUntyped, Send(started), ReadTyped, ReadTyped, ReadTyped] ++ lastly(fatal()), use = c ->
+    assertSaid(c, c.sendBatch(Batch().queue("insert 1")), "57P01")
+    Ok(()))
+
+// ---- Transactions ----
+
+@test("a FATAL answering BEGIN, a statement of the body, COMMIT and ROLLBACK is the transaction's answer")
+fatalInTransaction()
+  var bodies = 0
+  val work: (Connection) -> Result[int, PgError] = tx ->
+    bodies += 1
+    tx.simpleQuery("update")?
+    Ok(1)
+  val (begin, first) = asked([fatal()], c ->
+    assertSaid(c, c.transaction[int](work), "57P01"))
+  assertEq((bodies, first), (0, ["BEGIN", "select 1"]))
+  // In the body: nothing is left to roll back.
+  val (_, second) = asked([begun, fatal()], c ->
+    assertSaid(c, c.transaction[int](work), "57P01"))
+  assertEq(second, ["BEGIN", "update", "select 1"])
+  // The COMMIT may have been carried out before the session ended.
+  val (_, third) = asked([begun, inBlock, fatal()], c ->
+    assertSaid(c, c.transaction[int](work), "57P01"))
+  assertEq(third, ["BEGIN", "update", "COMMIT", "select 1"])
+  val (_, fourth) = asked([begun, fatal()], c ->
+    assertSaid(c, c.transaction[int](_ -> Err(pg.Config("mine"))), "57P01"))
+  assertEq(fourth, ["BEGIN", "ROLLBACK", "select 1"])
+  // The same in a savepoint, whose end is the outer transaction's too.
+  val (_, fifth) = asked([begun, saved, fatal()], c ->
+    assertSaid(c, c.transaction[int](outer -> outer.transaction[int](work)), "57P01"))
+  assertEq(fifth, ["BEGIN", "SAVEPOINT pg_savepoint_1", "update", "select 1"])
+
+// ---- COPY ----
+
+@test("a FATAL during a COPY in either direction is the COPY's answer")
+fatalInCopy() -> Result[unit, PgError]
+  // More than one chunk, so the server is heard between the first and the next.
+  val rows = "x\n".repeat(200000).bytes.toArray()
+  for last in [fatal(), copyInBegins ++ fatal()]
+    connectTo([ReadUntyped, Send(started), ReadTyped] ++ [Send(last)], use = c ->
+      assertSaid(c, c.copyIn("copy t from stdin", FailingReader(rows, rows.length)), "57P01")
+      Ok(()))?
+  for last in [fatal(), copyOutBegins ++ msg('d', "x\n".bytes) ++ fatal()]
+    connectTo([ReadUntyped, Send(started), ReadTyped] ++ lastly(last), use = c ->
+      assertSaid(c, c.copyOut("copy t to stdout", Collected()), "57P01")
+      Ok(()))?
+  Ok(())
+
+@test(
+  "a COPY whose source failed answers the source's error, though the session ends as it is told"
+)
+sourceFailedFirst() -> Result[unit, PgError]
+  val none = Array.empty[byte]()
+  for last in [[Send(fatal())], [HangUp]]
+    connectTo([ReadUntyped, Send(started), ReadTyped, Send(copyInBegins), ReadTyped] ++ last, use = c ->
+      assert(c.copyIn("copy t from stdin", FailingReader(none, 0)) is Err(Io(_)))
+      assert(c.isBroken)
+      Ok(()))?
+  Ok(())
+
+// ---- Connecting ----
+
+@test("a FATAL while connecting is the answer: to the password, and after it, before the server is ready")
+fatalConnecting()
+  val md5 = msg('R', int32(5) ++ [byte(1), byte(2), byte(3), byte(4)])
+  val code = (steps: Vector[Step]) ->
+    withServer(steps, port -> pg.connect(config(port))).err.flatMap(e -> e.code)
+  assertEq(code([ReadUntyped, Send(md5), ReadTyped] ++ lastly(fatal("28P01"))), Some("28P01"))
+  assertEq(code([ReadUntyped] ++ lastly(msg('R', int32(0)) ++ fatal("3D000"))), Some("3D000"))
+  assertEq(code([ReadUntyped] ++ lastly(msg('R', int32(0)))), None)
+
+// ---- Against a server ----
+
+// A condition that ends the session it runs in, in the middle of the statement.
+private val endsItself =
+  "(pg_terminate_backend(pg_backend_pid()) and pg_sleep(1) is not null)"
+
+// Runs `use` on a new connection to the test server, then drops the connection.
+private onServer(use: (Connection) -> Result[unit, PgError]) -> Result[unit, PgError]
+  val c = testConnection() match
+    Some(r) -> r?
+    None -> return Ok(())
+  use(c)?
+  _ = c.close()
+  Ok(())
+
+// How many rows `table` holds, asked on a connection of its own.
+private rowsIn(table: string) -> Result[long, PgError]
+  val c = testConnection().get?
+  val n = c.queryValue[long](s"select count(*) from $table")?
+  c.close()?
+  Ok(n)
+
+@test("a server that ends the session in the middle of a statement: 57P01, simple, prepared, and a cursor's")
+terminatedMidStatement() -> Result[unit, PgError]
+  onServer(c ->
+    assertSaid(c, c.query(s"select 1 where $endsItself"), "57P01")
+    Ok(()))?
+  onServer(c ->
+    assertSaid(c, c.simpleQuery(s"select 1; select 2 where $endsItself"), "57P01")
+    Ok(()))?
+  // Rows already sent come first.
+  val some = s"select g from generate_series(1, 5000) g where g < 4000 or $endsItself"
+  onServer(c ->
+    assertSaid(c, c.query(some), "57P01")
+    Ok(()))?
+  onServer(c ->
+    val r = c.transaction[int](tx ->
+      tx.execute(s"declare k cursor for $some")?
+      assertEq(tx.query("fetch 100 from k")?.length, 100)
+      Ok(tx.query("fetch all from k")?.length))
+    assertSaid(c, r, "57P01")
+    Ok(()))
+
+@test("a server that ends the session in a transaction's COMMIT: 57P01, and nothing kept")
+terminatedInCommit() -> Result[unit, PgError]
+  onServer(c ->
+    c.simpleQuery("""
+      drop table if exists words_commit;
+      create table words_commit (n int);
+      create or replace function words_end() returns trigger language plpgsql as $f$
+        begin
+          perform pg_terminate_backend(pg_backend_pid());
+          perform pg_sleep(1);
+          return null;
+        end $f$;
+      create constraint trigger words_at_commit after insert on words_commit
+        deferrable initially deferred for each row execute function words_end()
+    """)?
+    val r = c.transaction[long](tx -> tx.execute("insert into words_commit values (1)"))
+    assertSaid(c, r, "57P01")
+    assertEq(rowsIn("words_commit")?, long(0))
+    Ok(()))
+
+@test("a server that ends the session in a batch: 57P01, in either mode")
+terminatedInBatch() -> Result[unit, PgError]
+  for (mode, kept) in [(Atomic, long(0)), (Independent, long(1))]
+    onServer(c ->
+      c.simpleQuery("drop table if exists words_batch; create table words_batch (n int)")?
+      val small = Batch()
+        .queue("insert into words_batch values (1)")
+        .queue(s"select 1 where $endsItself")
+        .queue("insert into words_batch values (2)")
+      assertSaid(c, c.sendBatch(small, mode), "57P01")
+      assertEq(rowsIn("words_batch")?, kept)
+      Ok(()))?
+  Ok(())
+
+@test(
+  "a server that ends the session in a batch written by its own thread: 57P01, and nothing kept"
+)
+terminatedInLargeBatch() -> Result[unit, PgError]
+  onServer(c ->
+    c.simpleQuery("drop table if exists words_large; create table words_large (n int)")?
+    var large = Batch()
+    for i in 0..<5000
+      large = large.queue("insert into words_large values ($1)", i)
+    large = large.queue(s"select 1 where $endsItself")
+    assertSaid(c, c.sendBatch(large), "57P01")
+    assertEq(rowsIn("words_large")?, long(0))
+    Ok(()))
+
+@test(
+  "a server that ends the session during a COPY: 57P01, coming out and going in, and nothing kept"
+)
+terminatedInCopy() -> Result[unit, PgError]
+  onServer(c ->
+    val sql = s"select g from generate_series(1, 5000) g where g < 4000 or $endsItself"
+    assertSaid(c, c.copyTo(sql, _ -> Ok(())), "57P01")
+    Ok(()))?
+  onServer(c ->
+    c.simpleQuery("""
+      drop table if exists words_copy;
+      create table words_copy (n int);
+      create or replace function words_end_row() returns trigger language plpgsql as $f$
+        begin
+          if new.n = 500 then
+            perform pg_terminate_backend(pg_backend_pid());
+            perform pg_sleep(1);
+          end if;
+          return new;
+        end $f$;
+      create trigger words_in_copy before insert on words_copy
+        for each row execute function words_end_row()
+    """)?
+    val row: (int) -> Vector[pg.ToPg] = i -> [i]
+    val rows = (0..<1000).map(row).toVector
+    assertSaid(c, c.copyFrom("words_copy", [], rows), "57P01")
+    assertEq(rowsIn("words_copy")?, long(0))
+    Ok(()))
+
+@test("a pool answers what the server said, lets the connection go, and serves the next caller")
+terminatedInPool() -> Result[unit, PgError]
+  val url = testUrl() match
+    Some(u) -> u
+    None -> return Ok(())
+  val db = PgPool.open(url, maxSize = 1, healthCheck = None)?
+  val r = db.query(s"select 1 where $endsItself")
+  assertEq(r.err.flatMap(e -> e.code), Some("57P01"))
+  assert(not r.err.get.safeToRetry)
+  assertEq(db.query("select 1")?.length, 1)
+  assertEq(db.stats().destroyed, long(1))
+  db.close()
+  Ok(())
+
+@test(
+  "a request too large to be written before the session ends answers what the server said, or Io"
+)
+terminatedWhileWriting() -> Result[unit, PgError]
+  // The end arrives before the write, or in the middle of it.
+  val text = "x".repeat(1 << 24)
+  for wait in [0, 1, 5]
+    onServer(c ->
+      val killer = testConnection().get?
+      killer.execute("select pg_terminate_backend($1)", c.backendPid)?
+      killer.close()?
+      sleep(millis(long(wait)))
+      val r = c.queryValue[int]("select length($1::text)", text)
+      r match
+        Err(Server(d)) -> assertEq(d.code, "57P01")
+        Err(NotSent(Server(d))) -> assertEq(d.code, "57P01")
+        Err(Io(_)) -> println("the server's last message was lost with the connection")
+        _ -> assert(false, "neither Server nor Io")
+      assert(c.isBroken)
+      Ok(()))?
+  Ok(())

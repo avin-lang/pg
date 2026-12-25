@@ -91,7 +91,9 @@ impl PgError
   // Whether the statement certainly did not reach the server, so that running it again, on another
   // connection, cannot run it twice: `NotSent`, `DeadlinePassed`, and `Closed`, which a connection
   // answers once it is closed or broken. Any other failure may have come after the server had the
-  // statement, and a statement that changes data may then have run. Nothing here runs a statement
+  // statement, and a statement that changes data may then have run: one whose session the server
+  // ended while it ran (`Server`, its severity `FATAL`, `57P01` where an administrator ended it) may
+  // have been committed before the session ended, so it is not safe. Nothing here runs a statement
   // again by itself; after `DeadlinePassed` a retry needs a deadline of its own.
   safeToRetry -> bool = self match
     NotSent(_) | Closed | DeadlinePassed(_) -> true

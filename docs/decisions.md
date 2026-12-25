@@ -443,6 +443,24 @@ does not retry even a `NotSent` statement on another connection, though it safel
 caller sees every failure (pgx's pool does not retry either; `database/sql` does, once, on
 `ErrBadConn`).
 
+## A session that ends during a request answers what the server said
+
+Proposed 2026-12-24. A FATAL or PANIC error is the request's answer as soon as it is read, `Server`
+with its code, and the connection is broken; the client does not wait for the server to hang up, nor
+answer the `Io` of the hang-up. Where the server sent an error of any severity for the request and
+then hung up, that first error is the answer, as it is where the session goes on. `Io` is left for a
+connection that ends with nothing said, and for a last message lost with the connection, as a reset
+in the middle of a large write can lose it: a write that fails first reads what has arrived. In a
+batch the error is the whole batch's `Err`, whatever results came before it. A COPY whose own source
+failed keeps the source's error.
+
+`safeToRetry` is false for all of these: the server had the statement, and one that ended with FATAL
+may have been committed first (a commit waiting for a synchronous standby is, when an administrator
+ends its session). Alternatives weighed: `Io` with the server's error as its cause (hides the code
+from `e.code`); an error of its own for an ended session (`isBroken` already says so, and code that
+matches `Server` would miss it); true for a FATAL answering BEGIN, which changed nothing (one more
+rule for a case the caller meets as a whole transaction).
+
 ## Several servers: `hosts`, libpq's lists, and `targetSessionAttrs`
 
 Settled on the user's delegation 2026-11-16 (branch `resilience`). `PgConfig.hosts: Vector[Host]`,

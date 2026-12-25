@@ -168,7 +168,10 @@ The others: `Io` (the connection could not be made, broke or timed out), `Tls`, 
 server: `NotSent(failure)`, which a connection answers where the server had already ended its session
 (restarting, say) or the connection had broken before the statement was sent, and a pool answers
 where it could not make a connection; `DeadlinePassed`; and `Closed`. Any other failure may have come after the server
-had the statement, so a statement that changes data may have run. Nothing in the driver runs a
+had the statement, so a statement that changes data may have run. Where the server ends the session
+while a statement runs, the answer is what it said (`Server`, with code `57P01` for a shutdown or
+`pg_terminate_backend`), or `Io` where it hung up saying nothing; neither is safe to run again,
+since the statement may have been committed. Nothing in the driver runs a
 statement again by itself; a caller that wants to does it where `safeToRetry` allows:
 
 ```avin
