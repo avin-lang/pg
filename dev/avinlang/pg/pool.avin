@@ -49,18 +49,40 @@ class PgPool(
   // Runs `f` with a connection lent to it, waiting for one for at most the pool's `acquireTimeout`,
   // or until the calling thread's deadline, and answers what `f` answers.
   use[R: Sendable](@isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError] =
-    leased(None, f)
+    leased[R, PgError](None, f)
+
+  // Runs `f`, whose errors are the program's own, with a connection lent to it: the answer is `f`'s,
+  // or a `PgError` where no connection could be lent. A body that uses `?` or `return` needs its types
+  // written: `db.use[Booking, Refusal](c -> …)`.
+  use[R: Sendable, E: Sendable](
+      @isolating f: (Connection) -> Result[R, E]
+  ) -> Result[R, PgError | E] = leased[R, E](None, f)
 
   // `use(f)`, waiting for a connection for at most `timeout`.
   use[R: Sendable](
       timeout: Duration,
       @isolating f: (Connection) -> Result[R, PgError],
   ) -> Result[R, PgError] =
-    leased(Some(timeout), f)
+    leased[R, PgError](Some(timeout), f)
+
+  // `use(f)` for an `f` whose errors are the program's own, waiting for a connection for at most
+  // `timeout`.
+  use[R: Sendable, E: Sendable](
+      timeout: Duration,
+      @isolating f: (Connection) -> Result[R, E],
+  ) -> Result[R, PgError | E] = leased[R, E](Some(timeout), f)
 
   // Runs `f` in a transaction on a pooled connection (`Connection.transaction`).
   transaction[R: Sendable](@isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError] =
-    leased(None, c -> c.transaction(f))
+    leased[R, PgError](None, c -> c.transaction(f))
+
+  // Runs `f`, whose errors are the program's own, in a transaction on a pooled connection: any `Err`
+  // it answers rolls back and is the answer, and a failure of the pool or of the transaction itself is
+  // a `PgError`. A body that uses `?` or `return` needs its types written:
+  // `db.transaction[Booking, Refusal](tx -> …)`.
+  transaction[R: Sendable, E: Sendable](
+      @isolating f: (Connection) -> Result[R, E]
+  ) -> Result[R, PgError | E] = leased[R, PgError | E](None, c -> c.transaction[R, E](f))
 
   // The rows `sql` returns, run on a pooled connection.
   query(sql: string, params: ToPg*) -> Result[Vector[Row], PgError] =
@@ -74,10 +96,10 @@ class PgPool(
   // is `None`. Where the calling thread's deadline has already passed, nothing is asked of the pool, no
   // tracer is told, and the answer is `DeadlinePassed`; one that passes while the caller waits cancels
   // the wait.
-  private leased[R: Sendable](
+  private leased[R: Sendable, E: Sendable](
       timeout: Option[Duration],
-      @isolating f: (Connection) -> Result[R, PgError],
-  ) -> Result[R, PgError]
+      @isolating f: (Connection) -> Result[R, E],
+  ) -> Result[R, PgError | E]
     beforeDeadline()?
     tracer match
       None -> flattened(leaseFor(timeout, l -> lent(l, f)))
@@ -92,11 +114,11 @@ class PgPool(
 
   // `leased`, with `t` told of the wait, the connection lent and its return. The lease's own `defer`
   // readies the connection before `released` is told whether the pool keeps it.
-  private tracedLease[R: Sendable](
+  private tracedLease[R: Sendable, E: Sendable](
       t: PoolTracer,
       timeout: Option[Duration],
-      @isolating f: (Connection) -> Result[R, PgError],
-  ) -> Result[R, PgError]
+      @isolating f: (Connection) -> Result[R, E],
+  ) -> Result[R, PgError | E]
     val id = currentRequestId()
     val span = t.acquireStart()
     val asked = monotonic()
@@ -112,7 +134,8 @@ class PgPool(
       defer span.released(Released(monotonic() - since, pid, l.isBroken, id))
       lent(l, f))
     result match
-      Ok(inner) -> inner
+      Ok(Ok(v)) -> Ok(v)
+      Ok(Err(e)) -> Err(e)
       Err(e) ->
         ended.store(true)
         val failure = poolFailure(e)
@@ -252,10 +275,10 @@ private discard(c: Connection)
 // Runs `f` with the lent connection, then readies the connection for the pool: a broken one is
 // marked so the pool lets it go, and one left in a transaction is rolled back. It runs when `f` is
 // cancelled too.
-private lent[R](
+private lent[R, E](
     l: Lease[Connection],
-    @isolating f: (Connection) -> Result[R, PgError],
-) -> Result[R, PgError]
+    @isolating f: (Connection) -> Result[R, E],
+) -> Result[R, E]
   defer handBack(l)
   f(l.resource)
 
@@ -264,10 +287,11 @@ private handBack(l: Lease[Connection])
   if c.isBroken or c.isClosed then l.markBroken()
   elif c.reset().isErr then l.markBroken()
 
-private flattened[R](
-    r: Result[Result[R, PgError], PoolError[PgError]]
-) -> Result[R, PgError] = r match
-  Ok(inner) -> inner
+private flattened[R, E](
+    r: Result[Result[R, E], PoolError[PgError]]
+) -> Result[R, PgError | E] = r match
+  Ok(Ok(v)) -> Ok(v)
+  Ok(Err(e)) -> Err(e)
   Err(e) -> Err(poolFailure(e))
 
 // What a caller is told of a lease that failed. A connection that could not be made because the

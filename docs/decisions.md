@@ -110,6 +110,21 @@ unnamed.
 not a commit that the server would turn into a rollback. A `defer` rolls back when the thread is
 cancelled, and a failed rollback marks the connection broken.
 
+## A transaction's body may answer errors of the program's own
+
+Proposed 2026-12-24, after `avin.sqlite`, whose reasons for the form hold here: an overload beside the
+first, `transaction[T, E](f: (Connection) -> Result[T, E]) -> Result[T, PgError | E]`, the same on a
+pool for `transaction(f)`, `use(f)` and `use(timeout, f)`, so a body with only the driver's errors
+is written and inferred as before. A pool's failure is a `PgError` in the union, never an `E`.
+There is no `savepoint` method: a transaction inside another is the savepoint.
+
+A rollback that fails is the answer, its `PgError` in place of the body's error, in both overloads and
+where a COMMIT was refused for a deadline passed: the caller would otherwise believe work undone that
+may not be. One case is set apart: where the connection is broken or closed by the time the body
+answers, no rollback is tried and the body's error stands, since the server drops an ended session's
+transaction. Alternative: answer the rollback's failure there too, which would be `Closed` in place
+of what ended the session, and `Closed` is `safeToRetry`.
+
 ## CancelRequest over plain TCP, with libpq's race
 
 A cancelled statement sends a CancelRequest on a new plain TCP connection (as libpq's `PQcancel`

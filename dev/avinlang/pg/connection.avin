@@ -288,8 +288,19 @@ class Connection(
   // where it answers `Err`, or where the thread running it is cancelled. Inside another
   // transaction it is a savepoint, released or rolled back to in the same way, so transactions nest.
   // A transaction a failed statement left aborted is rolled back even where `f` answers `Ok`, and
-  // answers `RolledBack`.
-  transaction[T](f: (Connection) -> Result[T, PgError]) -> Result[T, PgError]
+  // answers `RolledBack`. Where the `ROLLBACK` itself fails, its error is the answer in place of
+  // `f`'s, since the work may not be undone.
+  transaction[T](f: (Connection) -> Result[T, PgError]) -> Result[T, PgError] =
+    within[T, PgError](f)
+
+  // Runs `f`, whose errors are the program's own, in a transaction, or in a savepoint inside another:
+  // any `Err` it answers rolls back and is the answer, and a `BEGIN`, `COMMIT` or `ROLLBACK` that
+  // fails is a `PgError`. A body that uses `?` or `return` needs its types written:
+  // `db.transaction[Booking, Refusal](tx -> …)`.
+  transaction[T, E](f: (Connection) -> Result[T, E]) -> Result[T, PgError | E] = within[T, E](f)
+
+  // Runs `f` in a transaction, or in a savepoint where one is open.
+  private within[T, E](f: (Connection) -> Result[T, E]) -> Result[T, PgError | E]
     val level = depth
     val savepoint = s"pg_savepoint_$level"
     simple(if level == 0 then "BEGIN" else s"SAVEPOINT $savepoint")?
@@ -309,11 +320,13 @@ class Connection(
           Ok(_) -> Ok(v)
           // A deadline passed before the commit was sent: the work is given up and rolled back.
           Err(DeadlinePassed(d)) ->
-            _ = rollback(level)
+            rollback(level)?
             Err(DeadlinePassed(d))
           Err(e) -> Err(e)
       Err(e) ->
-        _ = rollback(level)
+        // A session that has ended took its open transaction with it, so nothing is left to undo.
+        // Otherwise, where the work could not be undone, that is what the caller has to know.
+        if not (broken or closed) then rollback(level)?
         Err(e)
 
   // Rolls back the transaction or savepoint opened at `level`.

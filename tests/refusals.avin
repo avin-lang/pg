@@ -1,0 +1,277 @@
+module tests
+
+// Errors of the program's own answered by the body of a transaction, of a savepoint and of a pool's
+// `use`: rolled back, answered as they were, and told apart from the failures of the transaction and
+// of the pool. The scripted server is told what to answer, and the tracer what it was asked.
+
+import avin.threads.{Channel, scope, sleep}
+import avin.time.millis
+import dev.avinlang.pg
+
+import dev.avinlang.pg.{
+  Connection, NotSent, PgConfig, PgError, PgPool, PoolBusy, PoolClosed, PoolTimedOut, RolledBack,
+  Server
+}
+
+private data Booking(seats: int)
+
+private data Refusal
+  TooFew(free: int)
+  Failed(error: PgError)
+
+impl From[PgError] for Refusal
+  static from(e: PgError) -> Refusal = Failed(e)
+
+private val inBlock = msg('Z', [byte(int('T'))])
+private val inFailed = msg('Z', [byte(int('E'))])
+private val begun = msg('C', cstr("BEGIN")) ++ inBlock
+private val rolledBack = msg('C', cstr("ROLLBACK")) ++ ready
+private val committed = msg('C', cstr("COMMIT")) ++ ready
+private val saved = msg('C', cstr("SAVEPOINT")) ++ inBlock
+private val undone = msg('C', cstr("ROLLBACK")) ++ msg('C', cstr("RELEASE")) ++ inBlock
+
+// An ErrorResponse with SQLSTATE `code`, which the session outlives.
+private refusedWith(code: string) -> Vector[byte] =
+  msg('E', cstr("SERROR") ++ cstr("VERROR") ++ cstr(s"C$code") ++ cstr("Mrefused") ++ [byte(0)])
+
+// Runs `use` on a connection to a server that answers each statement in turn with one of `answers`,
+// and answers what `use` did with the statements the server was sent.
+private asked[T](answers: Vector[Vector[byte]], use: (Connection) -> T) -> (T, Vector[string])
+  val r = Recorder()
+  val steps = [ReadUntyped, Send(started)] ++ answers.flatMap(a -> [ReadTyped, Send(a)])
+  val answer = withServer(steps, port ->
+    val c = pg.connect(config(port) with {queryTracer = Some(r)}).getOrElse(fail("not connected"))
+    val v = use(c)
+    _ = c.close()
+    v)
+  (answer, items(r.queryStarts).map(p -> p.1.sql))
+
+// The SQLSTATE of a transaction that failed for the server, `None` for one that did not.
+private codeOf[T](r: Result[T, PgError | Refusal]) -> Option[string] = r match
+  Err(e: PgError) -> e.code
+  _ -> None
+
+private val undoOne = "ROLLBACK TO SAVEPOINT pg_savepoint_1; RELEASE SAVEPOINT pg_savepoint_1"
+
+@test("a body's own error rolls the transaction back and is the answer; its Ok commits")
+ownError()
+  val (refused, first) = asked([begun, rolledBack], c ->
+    val r = c.transaction[Booking, Refusal](_ -> Err(TooFew(2)))
+    assert(not c.inTransaction)
+    r)
+  assert(refused is Err(TooFew(2)))
+  assertEq(first, ["BEGIN", "ROLLBACK"])
+  val (booked, second) =
+    asked([begun, committed], c -> c.transaction[Booking, Refusal](_ -> Ok(Booking(3))))
+  assertEq(booked, Ok(Booking(3)))
+  assertEq(second, ["BEGIN", "COMMIT"])
+
+@test("the error may be a string or a union, and is inferred where the body uses no `?`")
+anyError()
+  val (text, _) = asked([begun, rolledBack], c ->
+    c.transaction(tx -> if tx.inTransaction then Err("sold out") else Ok(1)))
+  assert(text is Err("sold out"))
+  // A statement's failure passes through a union that holds `PgError`.
+  val (failed, sent) = asked([begun, refusedWith("23505") ++ inFailed, rolledBack], c ->
+    c.transaction[int, PgError | string](tx ->
+      tx.simpleQuery("insert")?
+      Err("not reached")))
+  assert(failed is Err(Server(_)))
+  assertEq(sent, ["BEGIN", "insert", "ROLLBACK"])
+
+@test("`?` in the body and after the call converts a PgError with the refusal's From")
+converted()
+  book(c: Connection) -> Result[Booking, Refusal]
+    val booking = c.transaction[Booking, Refusal](tx ->
+      tx.simpleQuery("update")?
+      Ok(Booking(1)))?
+    Ok(booking)
+
+  val (inBody, _) = asked([begun, refusedWith("23514") ++ inFailed, rolledBack], book)
+  assert(inBody is Err(Failed(Server(_))))
+  val (inCommit, _) = asked([begun, inBlock, refusedWith("40001") ++ ready], book)
+  assert(inCommit is Err(Failed(Server(_))))
+
+@test("a savepoint's own error undoes the savepoint, and the outer transaction goes on and commits")
+savepointError()
+  val (answer, sent) = asked([begun, saved, undone, committed], c ->
+    c.transaction[int, Refusal](outer ->
+      val inner = outer.transaction[int, Refusal](_ -> Err(TooFew(0)))
+      assert(inner is Err(TooFew(0)))
+      assert(outer.inTransaction)
+      Ok(1)))
+  assertEq(answer, Ok(1))
+  assertEq(sent, ["BEGIN", "SAVEPOINT pg_savepoint_1", undoOne, "COMMIT"])
+
+@test("a rollback the server refuses is the answer, in place of the body's error")
+failedRollback()
+  val refusal = refusedWith("XX000") ++ ready
+  val (own, _) =
+    asked([begun, refusal], c -> c.transaction[int, Refusal](_ -> Err(TooFew(1))))
+  assertEq(codeOf(own), Some("XX000"))
+  val (plain, _) = asked([begun, refusal], c -> c.transaction[int](_ -> Err(pg.Config("mine"))))
+  assertEq(plain.err.flatMap(e -> e.code), Some("XX000"))
+  // A savepoint that cannot be rolled back to leaves the transaction failed, which its Ok cannot hide.
+  val (outer, sent) =
+    asked([begun, saved, refusedWith("3B001") ++ inFailed, rolledBack], c ->
+      c.transaction[int, Refusal](tx ->
+        val inner = tx.transaction[int, Refusal](_ -> Err(TooFew(1)))
+        assertEq(codeOf(inner), Some("3B001"))
+        Ok(1)))
+  assert(outer is Err(RolledBack))
+  assertEq(sent, ["BEGIN", "SAVEPOINT pg_savepoint_1", undoOne, "ROLLBACK"])
+
+@test("a rollback that finds the session ended answers what the server said as it ended")
+endedBeforeRollback()
+  val (answer, _) = asked([begun ++ fatal()], c ->
+    c.transaction[int, Refusal](_ ->
+      sleep(millis(200))
+      Err(TooFew(1))))
+  assertEq(codeOf(answer), Some("57P01"))
+
+@test("where the body met the session's end itself, its error stands: nothing is left to roll back")
+endedInBody()
+  val (own, sent) = asked([begun, fatal()], c ->
+    val r = c.transaction[int, Refusal](tx ->
+      tx.simpleQuery("select 1")?
+      Ok(1))
+    assert(c.isBroken)
+    r)
+  assert(own is Err(Failed(Server(_))))
+  assertEq(sent, ["BEGIN", "select 1"])
+  val (plain, _) = asked([begun, fatal()], c ->
+    c.transaction(tx ->
+      tx.simpleQuery("select 1")?
+      Ok(1)))
+  assertEq(plain.err.flatMap(e -> e.code), Some("57P01"))
+  assert(not plain.err.get.safeToRetry)
+  // A body that closed the connection ended the session too.
+  val (closed, _) = asked([begun], c ->
+    c.transaction[int, Refusal](tx ->
+      _ = tx.close()
+      Err(TooFew(1))))
+  assert(closed is Err(TooFew(1)))
+
+@test("a BEGIN that fails is a PgError and the body never runs; so is a COMMIT that fails")
+failedBeginAndCommit()
+  var ran = false
+  val (begin, _) = asked([refusedWith("53300") ++ ready], c ->
+    c.transaction[int, Refusal](_ ->
+      ran = true
+      Err(TooFew(1))))
+  assertEq(codeOf(begin), Some("53300"))
+  assert(not ran)
+  val (commit, _) = asked([begun, refusedWith("40001") ++ ready], c ->
+    c.transaction[int, Refusal](_ -> Ok(1)))
+  assertEq(codeOf(commit), Some("40001"))
+
+// ---- The pool ----
+
+// A pool of one connection to the scripted server at `port`, traced by `r`.
+private onePool(port: int, r: Recorder, maxWaiting: Option[int] = None) -> PgPool = PgPool.of(
+  config(port) with {queryTracer = Some(r), poolTracer = Some(r)},
+  maxSize = 1,
+  maxWaiting = maxWaiting,
+  pingAfter = None,
+  healthCheck = None,
+)
+
+@test("on a pool, a body's own error is the answer, and the connection goes back to be lent again")
+pooledErrors()
+  val r = Recorder()
+  val steps = [
+    ReadUntyped,
+    Send(started),
+    ReadTyped,
+    Send(begun),
+    ReadTyped,
+    Send(rolledBack),
+    ReadTyped,
+    Send(begun),
+    ReadTyped,
+    Send(committed),
+  ]
+  withServer(steps, port ->
+    val db = onePool(port, r)
+    assert(db.transaction[Booking, Refusal](_ -> Err(TooFew(2))) is Err(TooFew(2)))
+    assert(db.use[Booking, Refusal](_ -> Err(TooFew(3))) is Err(TooFew(3)))
+    assert(db.use[Booking, Refusal](millis(500), _ -> Err(TooFew(4))) is Err(TooFew(4)))
+    assert(db.use(_ -> Err("no")) is Err("no"))
+    assertEq(db.transaction[Booking, Refusal](_ -> Ok(Booking(1))), Ok(Booking(1)))
+    val stats = db.stats()
+    assertEq((stats.created, stats.destroyed, stats.idle), (long(1), long(0), 1))
+    db.close())
+  assertEq(items(r.queryStarts).map(p -> p.1.sql), ["BEGIN", "ROLLBACK", "BEGIN", "COMMIT"])
+  // The tracer is told of every connection as lent: a body's refusal is no failure of the pool's.
+  assert(items(r.acquireEnds).forall(p -> p.1.error.isEmpty))
+  assertEq(items(r.releases).length, 5)
+
+@test(
+  "a pool's own failures are PgErrors, told apart from the body's error, and the body never runs"
+)
+poolFailuresApart()
+  val r = Recorder()
+  withServer([ReadUntyped, Send(started)], port ->
+    val db = onePool(port, r, maxWaiting = Some(0))
+    val lent = Channel[unit](1)
+    val release = Channel[unit](1)
+    scope(s ->
+      val holder = s.spawn(() -> db.use[int, Refusal](_ ->
+        lent.send(())
+        _ = release.receive()
+        Err(TooFew(9))))
+      _ = lent.receive()
+      assert(db.use[int, Refusal](_ -> Err(TooFew(1))) is Err(PoolBusy))
+      assert(db.transaction[int, Refusal](_ -> Err(TooFew(1))) is Err(PoolBusy))
+      release.send(())
+      assert(holder.join() is Err(TooFew(9))))
+    db.close()
+    assert(db.use[int, Refusal](_ -> Err(TooFew(1))) is Err(PoolClosed))
+    assert(db.transaction[int, Refusal](_ -> Err(TooFew(1))) is Err(PoolClosed)))
+  withServer([ReadUntyped, Send(started)], port ->
+    val db = onePool(port, r)
+    val inner = db.use[int, Refusal](_ ->
+      assert(db.use[int, Refusal](millis(50), _ -> Err(TooFew(1))) is Err(PoolTimedOut))
+      Err(TooFew(2)))
+    assert(inner is Err(TooFew(2)))
+    db.close())
+  val nowhere = PgPool.of(
+    PgConfig(host = "127.0.0.1", port = 1, sslMode = pg.SslMode.Disable),
+    healthCheck = None,
+  )
+  assert(nowhere.transaction[int, Refusal](_ -> Err(TooFew(1))) is Err(NotSent(_)))
+  nowhere.close()
+
+// ---- Against a server ----
+
+// The README's booking.
+private book(db: PgPool, seats: int) -> Result[Booking, Refusal]
+  val booking = db.transaction[Booking, Refusal](tx ->
+    val free = tx.queryValue[int]("select free from flights where id = 1 for update")?
+    if free < seats then return Err(TooFew(free))
+    tx.execute("update flights set free = free - $1 where id = 1", seats)?
+    Ok(Booking(seats)))?
+  Ok(booking)
+
+@test("the README's booking: made, then refused with nothing changed")
+readmeBooking() -> Result[unit, PgError]
+  val url = testUrl() match
+    Some(u) -> u
+    None -> return Ok(())
+  val db = PgPool.open(url, maxSize = 2)?
+  db.execute("drop table if exists flights")?
+  db.execute("create table flights (id int primary key, free int)")?
+  db.execute("insert into flights values (1, 5)")?
+  assertEq(book(db, 3), Ok(Booking(3)))
+  assertEq(book(db, 3), Err(TooFew(2)))
+  // A refusal after a change undoes the change.
+  val after = db.transaction[int, PgError | string](tx ->
+    tx.execute("update flights set free = 0")?
+    Err("changed my mind"))
+  assert(after is Err("changed my mind"))
+  assertEq(db.use(c -> c.queryValue[int]("select free from flights")), Ok(2))
+  db.execute("drop table flights")?
+  assert(book(db, 1) is Err(Failed(Server(_))))
+  db.close()
+  assertEq(book(db, 1), Err(Failed(PoolClosed)))
+  Ok(())

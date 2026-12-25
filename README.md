@@ -12,11 +12,11 @@ The package's module is **`dev.avinlang.pg`**, written in Avin. A program depend
 
 ```hocon
 dependencies {
-  pg { git = "github.com/avin-lang/pg", version = "0.0.3" }
+  pg { git = "github.com/avin-lang/pg", version = "0.0.4" }
 }
 ```
 
-It needs avin 0.0.82 or later. It brings in [json](https://github.com/avin-lang/json) 0.0.11, for
+It needs avin 0.0.83 or later. It brings in [json](https://github.com/avin-lang/json) 0.0.11, for
 `json` and `jsonb` values, and needs nothing else beyond the standard library.
 
 ```avin
@@ -202,11 +202,46 @@ db.transaction(tx ->
   Ok(()))?
 ```
 
+The body may answer errors of the program's own, a refusal that has nothing to do with the database:
+any `Err` rolls back and is the answer. `transaction[T, E](f)` runs an `f` answering `Result[T, E]`
+and answers `Result[T, PgError | E]`, since beginning, committing and rolling back can fail whatever
+`E` is. `E` is any type: an error type, a `string`, a union. A body that uses `?` or `return` needs
+the two types written, and its `?` passes a `PgError` on where `E` is a union holding `PgError` or
+implements `From[PgError]`, as the `?` after the call does with what is left:
+
+```avin
+import dev.avinlang.pg.{PgError, PgPool}
+
+data Booking(seats: int)
+
+data Refusal
+  TooFew(free: int)
+  Failed(error: PgError)
+
+impl From[PgError] for Refusal
+  static from(e: PgError) -> Refusal = Failed(e)
+
+book(db: PgPool, seats: int) -> Result[Booking, Refusal]
+  val booking = db.transaction[Booking, Refusal](tx ->
+    val free = tx.queryValue[int]("select free from flights where id = 1 for update")?
+    if free < seats then return Err(TooFew(free))
+    tx.execute("update flights set free = free - $1 where id = 1", seats)?
+    Ok(Booking(seats)))?
+  Ok(booking)
+```
+
+Where the rollback itself fails, its `PgError` is the answer in place of the body's error, since the
+work may not be undone. Where the body met the end of the session, its own error stands: the server
+drops a session's open transaction with it.
+
 ## Pooling
 
 `PgPool.open(url, maxSize = 10)` shares connections between threads and actors. `use(f)` lends one
 to `f` and takes it back however `f` ends; `transaction(f)` runs `f` in a transaction on one;
-`query` and `execute` run one statement on one. A connection is made when one is asked for and none
+`query` and `execute` run one statement on one. The bodies of `use` and `transaction` may answer
+errors of the program's own here too, `pool.use[T, E](f)` answering `Result[T, PgError | E]`: a
+connection that could not be lent is a `PgError` (`PoolTimedOut`, `PoolBusy`, `PoolClosed`,
+`NotSent`), never an `E`. A connection is made when one is asked for and none
 is idle; one that broke, or that the server ended while it was idle, is let go and another made in
 its place; one handed back inside a transaction is rolled back first, so the next user finds it
 clean. `use`'s body gives back a sendable value, rows among them, and keeps nothing of the
