@@ -27,17 +27,23 @@ isTimeout(r: Result[Connection, PgError]) -> bool = r match
 
 @test("connectTimeout bounds a TCP connection to an address that never answers")
 tcpNeverAnswers() -> Result[unit, PgError]
-  val (r, took) = timed(
-    PgConfig(host = unanswered, port = 5432, sslMode = SslMode.Disable, connectTimeout = Some(millis(300)))
-  )
+  val (r, took) = timed(PgConfig(
+    host = unanswered,
+    port = 5432,
+    sslMode = SslMode.Disable,
+    connectTimeout = Some(millis(300)),
+  ))
   assert(isTimeout(r))
   assertEq(r.err.map(e -> e.message), Some("the connection to the server failed"))
   assert(took < seconds(5))
   Ok(())
 
-@test("connectTimeout bounds authentication: a server that takes the startup message and says nothing")
+@test(
+  "connectTimeout bounds authentication: a server that takes the startup message and says nothing"
+)
 authNeverAnswers() -> Result[unit, PgError]
-  val (r, took) = withServer([ReadUntyped], port -> timed(config(port) with {connectTimeout = Some(millis(300))}))
+  val (r, took) =
+    withServer([ReadUntyped], port -> timed(config(port) with {connectTimeout = Some(millis(300))}))
   assert(isTimeout(r))
   assert(took < seconds(5))
   Ok(())
@@ -50,16 +56,21 @@ tlsNeverAnswers() -> Result[unit, PgError]
   assert(took < seconds(5))
   Ok(())
 
-@test("connectTimeout is the whole connection's: a server answering a little at a time runs past it")
+@test(
+  "connectTimeout is the whole connection's: a server answering a little at a time runs past it"
+)
 slowTrickle() -> Result[unit, PgError]
   // Each part comes well inside the timeout, and all of them together well past it.
   val parts = Buffer[Step]()
   parts.addOne(ReadUntyped)
-  for i in 0 ..< 20
+  for i in 0..<20
     parts.addOne(Pause(millis(100)))
     parts.addOne(Send(msg('S', cstr(s"p$i") ++ cstr("x"))))
   parts.addOne(Send(started))
-  val (r, took) = withServer(parts.toVector, port -> timed(config(port) with {connectTimeout = Some(millis(500))}))
+  val (r, took) = withServer(
+    parts.toVector,
+    port -> timed(config(port) with {connectTimeout = Some(millis(500))}),
+  )
   assert(isTimeout(r))
   assert(took < seconds(2))
   Ok(())
@@ -74,7 +85,9 @@ zeroTimeout() -> Result[unit, PgError]
     assertEq(pid, Ok(42))
   Ok(())
 
-@test("a connection made in time keeps no limit: a statement longer than the timeout runs to its end")
+@test(
+  "a connection made in time keeps no limit: a statement longer than the timeout runs to its end"
+)
 noLimitAfter() -> Result[unit, PgError]
   val url = testUrl("sslmode=disable&connect_timeout=1") match
     Some(u) -> u
@@ -86,9 +99,11 @@ noLimitAfter() -> Result[unit, PgError]
 
 @test("a host that does not resolve fails at once, an Io error, within the timeout")
 unresolved() -> Result[unit, PgError]
-  val (r, took) = timed(
-    PgConfig(host = "no-such-host.invalid", sslMode = SslMode.Disable, connectTimeout = Some(seconds(10)))
-  )
+  val (r, took) = timed(PgConfig(
+    host = "no-such-host.invalid",
+    sslMode = SslMode.Disable,
+    connectTimeout = Some(seconds(10)),
+  ))
   r match
     Err(Io(e)) -> assert(e.kind != io.TimedOut)
     _ -> assert(false, "not an Io error")
@@ -97,10 +112,11 @@ unresolved() -> Result[unit, PgError]
 
 @test("many threads connecting to an address that never answers each time out")
 manyTimeouts() -> Result[unit, PgError]
-  val config = PgConfig(host = unanswered, sslMode = SslMode.Disable, connectTimeout = Some(millis(300)))
+  val config =
+    PgConfig(host = unanswered, sslMode = SslMode.Disable, connectTimeout = Some(millis(300)))
   val began = monotonic()
   val outcomes = scope(s ->
-    val threads = (0 ..< 200).map(_ -> s.spawn(() -> isTimeout(pg.connect(config))))
+    val threads = (0..<200).map(_ -> s.spawn(() -> isTimeout(pg.connect(config))))
     threads.map(t -> t.join()))
   assertEq(outcomes.count(t -> t), 200)
   // They waited together, not one after another.

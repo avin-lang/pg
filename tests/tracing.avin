@@ -9,11 +9,12 @@ import avin.time.{Duration, millis, monotonic, seconds}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Batch, BatchTracers, Closed, ConnectTracers, PoolTracers, PrepareTracers, QueryTracers, Skipped, AcquireEnd,
-  AcquireSpan, BatchEnd, BatchQuery, BatchSpan, BatchStart, BatchTracer, Cleartext, ConnectEnd, ConnectSpan,
-  ConnectStart, ConnectTracer, Connection, Md5, PgConfig, PgError, PgInt, PgPool, PgText, PoolClosed, PoolTimedOut,
-  PoolTracer, PrepareEnd, PrepareSpan, PrepareStart, PrepareTracer, QueryEnd, QuerySpan, QueryStart, QueryTracer,
-  Released, ScramSha256, Server, SlowQueryLog, Trust
+  Batch, BatchTracers, Closed, ConnectTracers, PoolTracers, PrepareTracers, QueryTracers, Skipped,
+  AcquireEnd, AcquireSpan, BatchEnd, BatchQuery, BatchSpan, BatchStart, BatchTracer, Cleartext,
+  ConnectEnd, ConnectSpan, ConnectStart, ConnectTracer, Connection, Md5, PgConfig, PgError, PgInt,
+  PgPool, PgText, PoolClosed, PoolTimedOut, PoolTracer, PrepareEnd, PrepareSpan, PrepareStart,
+  PrepareTracer, QueryEnd, QuerySpan, QueryStart, QueryTracer, Released, ScramSha256, Server,
+  SlowQueryLog, Trust
 }
 
 // ---- A tracer that records everything ----
@@ -90,18 +91,16 @@ impl AcquireSpan for Span
 private tracedConfig(
     r: Recorder,
     options: string = "sslmode=disable",
-    values: bool = false
-) -> Option[Result[PgConfig, PgError]] = testUrl(options).map(
-  u -> PgConfig.parse(u).map(
-    c -> c with {
-      queryTracer = Some(r),
-      prepareTracer = Some(r),
-      connectTracer = Some(r),
-      poolTracer = Some(r),
-      traceParameters = values
-    }
-  )
-)
+    values: bool = false,
+) -> Option[
+  Result[PgConfig, PgError],
+] = testUrl(options).map(u -> PgConfig.parse(u).map(c -> c with {
+  queryTracer = Some(r),
+  prepareTracer = Some(r),
+  connectTracer = Some(r),
+  poolTracer = Some(r),
+  traceParameters = values,
+}))
 
 private tracedConnection(r: Recorder, values: bool = false) -> Option[Result[Connection, PgError]] =
   tracedConfig(r, values = values).map(cr -> pg.connect(cr?))
@@ -110,9 +109,10 @@ private tracedConnection(r: Recorder, values: bool = false) -> Option[Result[Con
 private tracedPool(
     r: Recorder,
     maxSize: int,
-    acquireTimeout: Option[Duration] = None
+    acquireTimeout: Option[Duration] = None,
 ) -> Option[Result[PgPool, PgError]] =
-  tracedConfig(r).map(cr -> cr.map(c -> PgPool.of(c, maxSize = maxSize, acquireTimeout = acquireTimeout)))
+  tracedConfig(r).map(cr ->
+    cr.map(c -> PgPool.of(c, maxSize = maxSize, acquireTimeout = acquireTimeout)))
 
 // The ends recorded, each checked against the start its span came from: the same statement, the
 // same backend.
@@ -128,7 +128,9 @@ private pairedEnds(r: Recorder) -> Vector[QueryEnd]
 
 // ---- Statements ----
 
-@test("query, execute, queryValue and simpleQuery are each traced: text, parameters, pid, rows, tag")
+@test(
+  "query, execute, queryValue and simpleQuery are each traced: text, parameters, pid, rows, tag"
+)
 statements() -> Result[unit, PgError]
   val r = Recorder()
   val c = tracedConnection(r) match
@@ -149,8 +151,8 @@ statements() -> Result[unit, PgError]
       "select n from trace_items where n >= $1",
       "select 5",
       "delete from trace_items",
-      "drop table trace_items"
-    ]
+      "drop table trace_items",
+    ],
   )
   assertEq(
     ends.map(e -> (e.paramCount, e.rows, e.tag)),
@@ -160,8 +162,8 @@ statements() -> Result[unit, PgError]
       (1, long(2), "SELECT 2"),
       (0, long(1), "SELECT 1"),
       (0, long(2), "DELETE 2"),
-      (0, long(0), "DROP TABLE")
-    ]
+      (0, long(0), "DROP TABLE"),
+    ],
   )
   for e in ends
     assertEq((e.pid, e.error, e.cancelled), (c.backendPid, None, false))
@@ -217,8 +219,8 @@ transactionStatements() -> Result[unit, PgError]
       "select 1",
       "RELEASE SAVEPOINT pg_savepoint_1",
       "select 2",
-      "COMMIT"
-    ]
+      "COMMIT",
+    ],
   )
   c.close()
 
@@ -237,8 +239,8 @@ cancelled() -> Result[unit, PgError]
     [
       ("select pg_sleep(30)", true, None, long(0)),
       ("select pg_sleep(30)", true, None, long(0)),
-      ("select 3", false, None, long(1))
-    ]
+      ("select 3", false, None, long(1)),
+    ],
   )
   assert(ends(0).duration >= millis(300))
   c.close()
@@ -252,15 +254,18 @@ prepares() -> Result[unit, PgError]
     Some(cr) -> cr?
     None -> return Ok(())
   val s = c.prepare("select $1::int as a, $2::text as b, 3 as c")?
-  for _ in 0 ..< 3
+  for _ in 0..<3
     c.queryValue[int]("select $1::int + 1", 1)?
   assert(c.prepare("selec nothing").isErr)
   val starts = items(r.prepareStarts)
   val ends = items(r.prepareEnds)
-  assertEq(starts.map(p -> (p.0, p.1.sql, p.1.name, p.1.pid)), ends.map(p -> (p.0, p.1.sql, p.1.name, p.1.pid)))
+  assertEq(
+    starts.map(p -> (p.0, p.1.sql, p.1.name, p.1.pid)),
+    ends.map(p -> (p.0, p.1.sql, p.1.name, p.1.pid)),
+  )
   assertEq(
     ends.map(p -> p.1.sql),
-    ["select $1::int as a, $2::text as b, 3 as c", "select $1::int + 1", "selec nothing"]
+    ["select $1::int as a, $2::text as b, 3 as c", "select $1::int + 1", "selec nothing"],
   )
   assertEq(ends(0).1.name, s.name)
   assertEq(
@@ -268,8 +273,8 @@ prepares() -> Result[unit, PgError]
     [
       (2, 3, None, false),
       (1, 1, None, false),
-      (0, 0, Some("42601"), false)
-    ]
+      (0, 0, Some("42601"), false),
+    ],
   )
   for (_, e) in ends
     assertEq(e.pid, c.backendPid)
@@ -280,13 +285,22 @@ prepares() -> Result[unit, PgError]
 // ---- Connecting ----
 
 // A connection made as `user` with `password`, traced by `r`.
-private connectAs(r: Recorder, user: string, password: Option[string]) -> Option[Result[Connection, PgError]] =
+private connectAs(
+    r: Recorder,
+    user: string,
+    password: Option[string],
+) -> Option[Result[Connection, PgError]] =
   tracedConfig(r).map(cr -> pg.connect(cr? with {user = user, password = password}))
 
 @test("connect is traced with its backend, its authentication method and whether it is encrypted")
 connects() -> Result[unit, PgError]
   val r = Recorder()
-  val methods = [("pgtest", ScramSha256), ("md5user", Md5), ("plainuser", Cleartext), ("trustuser", Trust)]
+  val methods = [
+    ("pgtest", ScramSha256),
+    ("md5user", Md5),
+    ("plainuser", Cleartext),
+    ("trustuser", Trust),
+  ]
   for (user, method) in methods
     // Each role's password is its name.
     val c = connectAs(r, user, Some(user)) match
@@ -297,10 +311,13 @@ connects() -> Result[unit, PgError]
   val starts = items(r.connectStarts)
   val ends = items(r.connectEnds)
   assertEq(starts.map(s -> s.0), ends.map(e -> e.0))
-  assertEq(starts.map(s -> (s.1.user, s.1.database, s.1.port)), methods.map(m -> (m.0, "postgres", ends(0).1.port)))
+  assertEq(
+    starts.map(s -> (s.1.user, s.1.database, s.1.port)),
+    methods.map(m -> (m.0, "postgres", ends(0).1.port)),
+  )
   assertEq(
     ends.map(e -> (e.1.auth, e.1.tls, e.1.error, e.1.cancelled)),
-    methods.map(m -> (Some(m.1), false, None, false))
+    methods.map(m -> (Some(m.1), false, None, false)),
   )
   for (_, e) in ends
     assert(e.pid != 0)
@@ -334,8 +351,8 @@ connectRefused() -> Result[unit, PgError]
     ends.map(e -> (e.pid, e.tls, e.auth, e.cancelled, e.port)),
     [
       (0, false, None, false, ends(0).port),
-      (0, false, None, false, 1)
-    ]
+      (0, false, None, false, 1),
+    ],
   )
   assertEq(ends(0).error.flatMap(e -> e.code), Some("28P01"))
   assert(ends(1).error is Some(pg.Io(_)))
@@ -373,8 +390,8 @@ pooled() -> Result[unit, PgError]
     [
       "select 1",
       "select pg_terminate_backend(pg_backend_pid())",
-      "select 2"
-    ]
+      "select 2",
+    ],
   )
   db.close()
   Ok(())
@@ -400,8 +417,8 @@ poolFailures() -> Result[unit, PgError]
       (None, false),
       (Some(PoolTimedOut), false),
       (Some(PoolClosed), false),
-      (ends(3).error, false)
-    ]
+      (ends(3).error, false),
+    ],
   )
   assert(ends(1).wait >= millis(50))
   assertEq(ends(3).error.flatMap(e -> e.code), Some("28P01"))
@@ -434,9 +451,7 @@ private traceWaitFor(limit: Duration, ready: () -> bool) -> bool
     sleep(millis(10))
   true
 
-@test(
-  "connections the pool makes on its own, by warm, by the health check and in place of an old one, are connect-traced"
-)
+@test("connections the pool makes on its own, by warm, by the health check and in place of an old one, are connect-traced")
 poolConnectsTraced() -> Result[unit, PgError]
   val r = Recorder()
   val config = tracedConfig(r) match
@@ -455,7 +470,7 @@ poolConnectsTraced() -> Result[unit, PgError]
     maxSize = 3,
     minIdle = 2,
     maxLifetime = Some(millis(150)),
-    healthCheck = Some(millis(40))
+    healthCheck = Some(millis(40)),
   )
   r.watched.set(Some(db))
   assert(traceWaitFor(seconds(10), () -> db.stats().created >= 5))
@@ -479,7 +494,7 @@ poolConnectsTraced() -> Result[unit, PgError]
 // Thread `t`'s `rounds` statements on `db`, the sum of what they answer.
 private sumsOf(db: PgPool, t: int, rounds: int) -> Result[long, PgError]
   var sum = long(0)
-  for i in 0 ..< rounds
+  for i in 0..<rounds
     val rows = db.query(s"select $t::int8 + $$1::int8 as n", i)?
     sum += rows(0).get[long]("n")?
   Ok(sum)
@@ -493,14 +508,14 @@ manyThreads() -> Result[unit, PgError]
   val threads = 32
   val rounds = 8
   val answers = scope(s ->
-    val started = (0 ..< threads).map(t -> s.spawn(() -> sumsOf(db, t, rounds)))
+    val started = (0..<threads).map(t -> s.spawn(() -> sumsOf(db, t, rounds)))
     started.map(th -> th.join()))
-  for t in 0 ..< threads
+  for t in 0..<threads
     assertEq(answers(t), Ok(long(t * rounds + rounds * (rounds - 1) / 2)))
   val ends = pairedEnds(r)
   assertEq(ends.length, threads * rounds)
   // Each thread's statements, all of them, and none twice.
-  for t in 0 ..< threads
+  for t in 0..<threads
     assertEq(ends.filter(e -> e.sql == s"select $t::int8 + $$1::int8 as n").length, rounds)
   assert(ends.forall(e -> e.rows == 1 and e.error.isEmpty))
   assertEq(items(r.acquireEnds).length, threads * rounds)
@@ -516,7 +531,12 @@ private slowLog(threshold: Duration) -> (SlowQueryLog, Mutex[Buffer[string]])
   val lines = Mutex(Buffer[string]())
   (SlowQueryLog(threshold, line -> push(lines, line)), lines)
 
-private ended(sql: string, took: Duration, error: Option[PgError] = None, cancelled: bool = false) -> QueryEnd =
+private ended(
+    sql: string,
+    took: Duration,
+    error: Option[PgError] = None,
+    cancelled: bool = false,
+) -> QueryEnd =
   QueryEnd(sql, 0, 77, took, 3, "SELECT 3", error, cancelled)
 
 @test("the slow-query log writes a statement at or past its threshold, and none below it")
@@ -525,7 +545,11 @@ slowThreshold()
   log.queryStart(QueryStart("select 1", 0, 77)).queryEnd(ended("fast", Duration(99999)))
   log.queryStart(QueryStart("select 1", 0, 77)).queryEnd(ended("at", millis(100)))
   log.queryStart(QueryStart("select 1", 0, 77)).queryEnd(ended("past", millis(1500)))
-  log.queryEnd(ended("failed", millis(200), Some(Server(pg.Diagnostic("ERROR", "57014", "canceling")))))
+  log.queryEnd(ended(
+    "failed",
+    millis(200),
+    Some(Server(pg.Diagnostic("ERROR", "57014", "canceling"))),
+  ))
   log.queryEnd(ended("cancelled", millis(200), cancelled = true))
   log.queryEnd(ended("closed", millis(200), Some(pg.Closed)))
   assertEq(
@@ -535,8 +559,8 @@ slowThreshold()
       "slow query: 1.5s on backend 77, 3 rows: past",
       "slow query: 200ms on backend 77, failed 57014: failed",
       "slow query: 200ms on backend 77, cancelled: cancelled",
-      "slow query: 200ms on backend 77, failed: the connection is closed: closed"
-    ]
+      "slow query: 200ms on backend 77, failed: the connection is closed: closed",
+    ],
   )
 
 // A connection whose query tracer is `log`, parameter values handed to it.
@@ -573,11 +597,18 @@ noHooks() -> Result[unit, PgError]
   val db = PgPool.of(PgConfig.parse(testUrl().get)?, maxSize = 1)
   db.query("select 4")?
   db.close()
-  assertEq((items(r.queryEnds).length, items(r.prepareEnds).length, items(r.connectEnds).length), (0, 0, 1))
+  assertEq(
+    (items(r.queryEnds).length, items(r.prepareEnds).length, items(r.connectEnds).length),
+    (0, 0, 1),
+  )
   assertEq(items(r.acquireEnds).length, 0)
   val defaults = PgConfig()
-  assert(defaults.queryTracer.isEmpty and defaults.prepareTracer.isEmpty and defaults.connectTracer.isEmpty)
-  assert(defaults.batchTracer.isEmpty and defaults.poolTracer.isEmpty and not defaults.traceParameters)
+  assert(defaults.queryTracer.isEmpty
+    and defaults.prepareTracer.isEmpty
+    and defaults.connectTracer.isEmpty)
+  assert(defaults.batchTracer.isEmpty
+    and defaults.poolTracer.isEmpty
+    and not defaults.traceParameters)
   plain.close()?
   traced.close()
 
@@ -666,8 +697,8 @@ batchTraced() -> Result[unit, PgError]
       [
         "create temporary table bt (n int)/0: 0 CREATE TABLE",
         "insert into bt values ($1), ($2)/2: 2 INSERT 0 2",
-        "select n from bt order by n/0: 2 SELECT 2"
-      ]
+        "select n from bt order by n/0: 2 SELECT 2",
+      ],
     )
     assertEq((end.error, end.cancelled), (None, false))
     c.close()?
@@ -677,15 +708,22 @@ batchTraced() -> Result[unit, PgError]
 batchFailureTraced() -> Result[unit, PgError]
   // A skipped statement has no SQLSTATE, so it is described by its message.
   val expected = [
-    (pg.Atomic, ["select 1/0: 1 SELECT 1", "select 1 / $1/1: 22012", s"select 3/0: ${Skipped.message}"]),
-    (pg.Independent, ["select 1/0: 1 SELECT 1", "select 1 / $1/1: 22012", "select 3/0: 1 SELECT 1"])
+    (
+      pg.Atomic,
+      ["select 1/0: 1 SELECT 1", "select 1 / $1/1: 22012", s"select 3/0: ${Skipped.message}"],
+    ),
+    (
+      pg.Independent,
+      ["select 1/0: 1 SELECT 1", "select 1 / $1/1: 22012", "select 3/0: 1 SELECT 1"],
+    ),
   ]
   for (mode, lines) in expected
     val log = BatchLog()
     val c = batchLogged(log) match
       Some(cr) -> cr?
       None -> return Ok(())
-    val results = c.sendBatch(Batch().queue("select 1").queue("select 1 / $1", 0).queue("select 3"), mode)?
+    val results =
+      c.sendBatch(Batch().queue("select 1").queue("select 1 / $1", 0).queue("select 3"), mode)?
     val (_, queries, end) = onlyBatch(log)
     assertEq(queries, lines)
     assertEq(end.error.flatMap(e -> e.code), Some("22012"))
@@ -694,7 +732,9 @@ batchFailureTraced() -> Result[unit, PgError]
     c.close()?
   Ok(())
 
-@test("an empty batch, and one on a closed connection, are traced: no statements, the error at the end")
+@test(
+  "an empty batch, and one on a closed connection, are traced: no statements, the error at the end"
+)
 batchEdgesTraced() -> Result[unit, PgError]
   val log = BatchLog()
   val c = batchLogged(log) match
@@ -760,7 +800,7 @@ pooledBatchTraced() -> Result[unit, PgError]
 
 private batchSums(db: PgPool, t: int, rounds: int) -> Result[long, PgError]
   var sum = long(0)
-  for i in 0 ..< rounds
+  for i in 0..<rounds
     val rs = db.sendBatch(Batch().queue("select $1::int8", t).queue("select $1::int8", i))?
     sum += rs.get(0)?.rows(0).get[long](0)? + rs.get(1)?.rows(0).get[long](0)?
   Ok(sum)
@@ -775,9 +815,9 @@ manyBatchThreads() -> Result[unit, PgError]
   val threads = 24
   val rounds = 5
   val answers = scope(s ->
-    val started = (0 ..< threads).map(t -> s.spawn(() -> batchSums(db, t, rounds)))
+    val started = (0..<threads).map(t -> s.spawn(() -> batchSums(db, t, rounds)))
     started.map(th -> th.join()))
-  for t in 0 ..< threads
+  for t in 0..<threads
     assertEq(answers(t), Ok(long(t * rounds + rounds * (rounds - 1) / 2)))
   val starts = items(log.starts)
   val ends = items(log.ends)
@@ -841,7 +881,9 @@ impl AcquireSpan for Named
   acquireEnd(e: AcquireEnd) = push(lines, s"$name acquire end")
   released(e: Released) = push(lines, s"$name released")
 
-@test("each tracer combinator tells two tracers of every event, in order, each through its own span")
+@test(
+  "each tracer combinator tells two tracers of every event, in order, each through its own span"
+)
 twoTracers() -> Result[unit, PgError]
   val lines = Mutex(Buffer[string]())
   val a = Named("a", lines)
@@ -854,7 +896,7 @@ twoTracers() -> Result[unit, PgError]
     prepareTracer = Some(PrepareTracers([a, b])),
     connectTracer = Some(ConnectTracers([a, b])),
     batchTracer = Some(BatchTracers([a, b])),
-    poolTracer = Some(PoolTracers([a, b]))
+    poolTracer = Some(PoolTracers([a, b])),
   }
   val db = PgPool.of(config, maxSize = 1)
   db.use(c ->
@@ -892,8 +934,8 @@ twoTracers() -> Result[unit, PgError]
       "a batch end",
       "b batch end",
       "a released",
-      "b released"
-    ]
+      "b released",
+    ],
   )
   Ok(())
 
@@ -911,7 +953,7 @@ combinedSpans() -> Result[unit, PgError]
     val ends = pairedEnds(r)
     assertEq(
       ends.map(e -> (e.sql, e.rows, e.code)),
-      [("select 1", long(1), None), ("select nothing_here", long(0), Some("42703"))]
+      [("select 1", long(1), None), ("select nothing_here", long(0), Some("42703"))],
     )
   c.close()
 
@@ -925,7 +967,7 @@ zeroTracers() -> Result[unit, PgError]
     prepareTracer = Some(PrepareTracers([])),
     connectTracer = Some(ConnectTracers([])),
     batchTracer = Some(BatchTracers([])),
-    poolTracer = Some(PoolTracers([]))
+    poolTracer = Some(PoolTracers([])),
   }
   val db = PgPool.of(config, maxSize = 1)
   assertEq(db.use(c -> c.queryValue[int]("select 1")), Ok(1))

@@ -14,10 +14,13 @@ private refusal(text: string) -> string = PgConfig.parse(text) match
 @test("a URL with only a host takes the defaults for the rest")
 defaults() -> Result[unit, PgError]
   val c = PgConfig.parse("postgres://db.example")?
-  assertEq((c.host, c.port, c.user, c.password, c.database), ("db.example", 5432, "postgres", None, None))
+  assertEq(
+    (c.host, c.port, c.user, c.password, c.database),
+    ("db.example", 5432, "postgres", None, None),
+  )
   assertEq(
     (c.sslMode, c.rootCertificate, c.applicationName, c.connectTimeout, c.statementCacheSize),
-    (Prefer, None, None, None, 100)
+    (Prefer, None, None, None, 100),
   )
   // An IPv6 address is the host without the brackets the URL writes it in.
   val v6 = PgConfig.parse("postgres://[::1]:5433/d")?
@@ -33,7 +36,7 @@ everyPart() -> Result[unit, PgError]
     val c = PgConfig.parse(s"$scheme://alice:s3cret@10.0.0.5:6543/inventory")?
     assertEq(
       (c.host, c.port, c.user, c.password, c.database),
-      ("10.0.0.5", 6543, "alice", Some("s3cret"), Some("inventory"))
+      ("10.0.0.5", 6543, "alice", Some("s3cret"), Some("inventory")),
     )
   // A user with no password, and an empty password.
   assertEq(PgConfig.parse("postgres://bob@h")?.password, None)
@@ -54,8 +57,13 @@ options() -> Result[unit, PgError]
   assertEq(PgConfig.parse("postgres://h?sslmode=prefer")?.sslMode, Prefer)
   assertEq(PgConfig.parse("postgres://h?sslmode=require")?.sslMode, Require)
   assertEq(PgConfig.parse("postgres://h?sslmode=verify-full")?.sslMode, Require)
-  val c = PgConfig.parse("postgres://h/d?application_name=billing&connect_timeout=7&statement_cache_size=0")?
-  assertEq((c.applicationName, c.connectTimeout, c.statementCacheSize), (Some("billing"), Some(7.seconds), 0))
+  val c = PgConfig.parse(
+    "postgres://h/d?application_name=billing&connect_timeout=7&statement_cache_size=0"
+  )?
+  assertEq(
+    (c.applicationName, c.connectTimeout, c.statementCacheSize),
+    (Some("billing"), Some(7.seconds), 0),
+  )
   // A timeout of 0 is none, as libpq reads it.
   assertEq(PgConfig.parse("postgres://h?connect_timeout=0")?.connectTimeout, None)
   // The last of an option given twice wins.
@@ -68,16 +76,25 @@ refused() -> Result[unit, PgError]
   assert(refusal("not a url").startsWith("not a URL"))
   assertEq(
     refusal("postgres://h?sslmode=verify-ca"),
-    "sslmode `verify-ca` is not one of disable, prefer, require and verify-full"
+    "sslmode `verify-ca` is not one of disable, prefer, require and verify-full",
   )
   assertEq(
     refusal("postgres://h?sslmode=allow"),
-    "sslmode `allow` is not one of disable, prefer, require and verify-full"
+    "sslmode `allow` is not one of disable, prefer, require and verify-full",
   )
-  assertEq(refusal("postgres://h?connect_timeout=soon"), "connect_timeout `soon` is not a whole number of seconds")
+  assertEq(
+    refusal("postgres://h?connect_timeout=soon"),
+    "connect_timeout `soon` is not a whole number of seconds",
+  )
   assertEq(refusal("postgres://h?statement_cache_size=-1"), "statement_cache_size is negative")
-  assertEq(refusal("postgres://h?statement_cache_size=many"), "statement_cache_size `many` is not a whole number")
-  assertEq(refusal("postgres://h?sslmod=require"), "the option `sslmod` is not one this client knows")
+  assertEq(
+    refusal("postgres://h?statement_cache_size=many"),
+    "statement_cache_size `many` is not a whole number",
+  )
+  assertEq(
+    refusal("postgres://h?sslmod=require"),
+    "the option `sslmod` is not one this client knows",
+  )
   // A malformed percent-escape, or escapes that are not UTF-8, are not a URL at all.
   assertEq(refusal("postgres://u%ZZ@h"), "not a URL: malformed percent-escape at index 12")
   assertEq(refusal("postgres://h/caf%C3"), "not a URL: percent-escapes not UTF-8 at index 16")

@@ -26,7 +26,7 @@ data Diagnostic(
     constraint: Option[string] = None,
     file: Option[string] = None,
     line: Option[int] = None,
-    routine: Option[string] = None
+    routine: Option[string] = None,
 )
 
 impl Display for Diagnostic

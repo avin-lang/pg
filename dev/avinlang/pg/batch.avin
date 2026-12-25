@@ -23,7 +23,8 @@ data Batch(items: Vector[BatchItem] = [])
 
 impl Batch
   // The batch with `sql` queued after its statements, its parameters `$1`, `$2`… bound to `params`.
-  queue(sql: string, params: ToPg*) -> Batch = Batch(items :+ BatchItem(sql, None, params.map(paramOf)))
+  queue(sql: string, params: ToPg*) -> Batch =
+    Batch(items :+ BatchItem(sql, None, params.map(paramOf)))
 
   // The batch with a prepared statement queued after its statements.
   queue(statement: Statement, params: ToPg*) -> Batch =
@@ -118,12 +119,12 @@ private data Sent(syncs: int, failure: Option[IoError])
 // The thread writing a batch too large to write before its answers are read, which the thread that
 // sent the batch reads meanwhile.
 private class BatchSender(
-  private val thread: Thread[Sent],
-  private val halt: Channel[unit],
-  // Closed once the thread has written all it will.
-  val done: Channel[unit],
-  // How many Syncs the batch holds.
-  val syncs: int
+    private val thread: Thread[Sent],
+    private val halt: Channel[unit],
+    // Closed once the thread has written all it will.
+    val done: Channel[unit],
+    // How many Syncs the batch holds.
+    val syncs: int,
 )
   // Asks the thread to write no statement it has not begun; a batch that does not sync each
   // statement is then ended with a Sync. Asking again does nothing.
@@ -144,7 +145,7 @@ object BatchSender
     val counts = Buffer[int]()
     var from = 0
     var units = 0
-    for i in 0 ..< ends.length
+    for i in 0..<ends.length
       units += 1
       val last = i == ends.length - 1
       val end = if last then out.length else ends(i)
@@ -173,7 +174,7 @@ private writeBatch(
     counts: Vector[int],
     synced: bool,
     halt: Channel[unit],
-    done: Channel[unit]
+    done: Channel[unit],
 ) -> Sent
   defer done.close()
   var from = 0

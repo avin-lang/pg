@@ -14,13 +14,12 @@ import dev.avinlang.pg.{
 }
 
 // `v` sent as a parameter and selected back, read as the same type.
-private echo[T: FromPg & ToPg](c: Connection, v: T) -> Result[T, PgError] = c.queryValue[T]("select $1", v)
+private echo[T: FromPg & ToPg](c: Connection, v: T) -> Result[T, PgError] =
+  c.queryValue[T]("select $1", v)
 
 // The same through an explicit `Typed`, the value and type `v` gives.
-private echoTyped[T: FromPg & ToPg](c: Connection, v: T) -> Result[T, PgError] = c.queryValue[T](
-  "select $1",
-  Typed(v.pgOid, v.toPg)
-)
+private echoTyped[T: FromPg & ToPg](c: Connection, v: T) -> Result[T, PgError] =
+  c.queryValue[T]("select $1", Typed(v.pgOid, v.toPg))
 
 @test("a generic function binds a primitive parameter as it is")
 genericPrimitiveParameter() -> Result[unit, PgError]
@@ -51,7 +50,8 @@ private textOf[T: FromPg](c: Connection, expr: string) -> Result[T, PgError] =
   c.simpleQuery(s"select $expr")?(0).rows(0).get[T](0)
 
 // The value of `expr` selected by the extended protocol, read as `T`.
-private binaryOf[T: FromPg](c: Connection, expr: string) -> Result[T, PgError] = c.queryValue[T](s"select $expr")
+private binaryOf[T: FromPg](c: Connection, expr: string) -> Result[T, PgError] =
+  c.queryValue[T](s"select $expr")
 
 @test("booleans both ways and in both protocols")
 booleans() -> Result[unit, PgError]
@@ -95,7 +95,16 @@ floats() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  for x in [0.0, 1.5, -2.25, 0.1, real.MaxValue, real.MinPositiveValue, real.PositiveInfinity, real.NegativeInfinity]
+  for x in [
+    0.0,
+    1.5,
+    -2.25,
+    0.1,
+    real.MaxValue,
+    real.MinPositiveValue,
+    real.PositiveInfinity,
+    real.NegativeInfinity,
+  ]
     assertEq(echo(c, x), Ok(x))
   // -0.0 keeps its sign, and NaN stays NaN.
   assertEq(echo(c, -0.0).map(x -> x.toBits), Ok((-0.0).toBits))
@@ -116,7 +125,9 @@ numerics() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  val huge = BigDecimal("123456789012345678901234567890123456789012345678901234567890.000000000000000000000000000001")
+  val huge = BigDecimal(
+    "123456789012345678901234567890123456789012345678901234567890.000000000000000000000000000001"
+  )
   for n in [BigDecimal("0"), BigDecimal("19.99"), BigDecimal("-0.001"), huge, -huge]
     assertEq(echo(c, n), Ok(n))
   assertEq(binaryOf[BigDecimal](c, "1.50::numeric(10,2)").map(n -> n.toString), Ok("1.50"))
@@ -134,7 +145,15 @@ texts() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  for s in ["", "plain", "héllo wörld", "日本語", "emoji 😀 and \u{1F680}", "quote ' and \" and \\", "line\nbreak\ttab"]
+  for s in [
+    "",
+    "plain",
+    "héllo wörld",
+    "日本語",
+    "emoji 😀 and \u{1F680}",
+    "quote ' and \" and \\",
+    "line\nbreak\ttab",
+  ]
     assertEq(echo(c, s), Ok(s))
     assertEq(c.queryValue[string]("select $1::text", s), Ok(s))
     assertEq(c.queryValue[string]("select $1::varchar", s), Ok(s))
@@ -181,7 +200,7 @@ times() -> Result[unit, PgError]
     date(1, 1, 1),
     date(9999, 12, 31),
     Date.Max,
-    Date.Min
+    Date.Min,
   ]
     assertEq(echo(c, d), Ok(d))
   assertEq(textOf[Date](c, "'2024-02-29'::date"), Ok(date(2024, 2, 29)))
@@ -198,7 +217,7 @@ times() -> Result[unit, PgError]
     dateTime(date(2000, 1, 1), time(0, 0)),
     dateTime(date(1900, 6, 1), time(1, 2, 3, 4)),
     DateTime.Max,
-    DateTime.Min
+    DateTime.Min,
   ]
     assertEq(echo(c, t), Ok(t))
   assertEq(textOf[DateTime](c, "'1999-12-31 23:59:59.999999'::timestamp"), Ok(reading))
@@ -209,13 +228,16 @@ times() -> Result[unit, PgError]
     epochMicros(-1),
     epochMicros(1700000000123456),
     Instant.Max,
-    Instant.Min
+    Instant.Min,
   ]
     assertEq(echo(c, i), Ok(i))
-  assertEq(textOf[Instant](c, "'2001-02-03 04:05:06.7+00'::timestamptz"), Ok(epochMicros(981173106700000)))
+  assertEq(
+    textOf[Instant](c, "'2001-02-03 04:05:06.7+00'::timestamptz"),
+    Ok(epochMicros(981173106700000)),
+  )
   assertEq(
     textOf[Instant](c, "'2001-02-03 04:05:06+05:30'::timestamptz"),
-    Ok(epochMicros(981173106000000 - 19800000000))
+    Ok(epochMicros(981173106000000 - 19800000000)),
   )
   assertEq(textOf[Instant](c, "'infinity'::timestamptz"), Ok(Instant.Max))
   // The session's zone is UTC, whatever the server's own.
@@ -231,14 +253,14 @@ jsons() -> Result[unit, PgError]
     ("name", Json.str("Zoë 😀")),
     ("n", Json.num(42)),
     ("tags", Json.arr(Json.str("a"), Json.Null)),
-    ("ok", Json.Bool(true))
+    ("ok", Json.Bool(true)),
   )
   // jsonb keeps an object's keys in an order of its own, the shorter first; json keeps the text.
   val ordered = Json.obj(
     ("n", Json.num(42)),
     ("ok", Json.Bool(true)),
     ("name", Json.str("Zoë 😀")),
-    ("tags", Json.arr(Json.str("a"), Json.Null))
+    ("tags", Json.arr(Json.str("a"), Json.Null)),
   )
   assertEq(echo(c, doc), Ok(ordered))
   // A `Json` goes as jsonb, so a json column receives jsonb's order; sent typed as json it keeps its own.
@@ -246,7 +268,10 @@ jsons() -> Result[unit, PgError]
   assertEq(c.queryValue[Json]("select $1", Typed(114, PgJson(doc))), Ok(doc))
   assertEq(c.queryValue[Json]("select $1::json", Typed(114, PgJson(doc))), Ok(doc))
   assertEq(c.queryValue[Json]("select $1::jsonb", ordered), Ok(ordered))
-  assertEq(binaryOf[Json](c, "'[1, 2.5, \"x\"]'::json"), Ok(Json.arr(Json.num(1), Json.num(2.5), Json.str("x"))))
+  assertEq(
+    binaryOf[Json](c, "'[1, 2.5, \"x\"]'::json"),
+    Ok(Json.arr(Json.num(1), Json.num(2.5), Json.str("x"))),
+  )
   assertEq(textOf[Json](c, "'{\"a\": null}'::jsonb"), Ok(Json.obj(("a", Json.Null))))
   assertEq(binaryOf[Json](c, "'7'::jsonb"), Ok(Json.num(7)))
   c.close()
@@ -260,10 +285,16 @@ arrays() -> Result[unit, PgError]
   assertEq(echo(c, [long.MaxValue]), Ok([long.MaxValue]))
   assertEq(echo(c, [true, false]), Ok([true, false]))
   assertEq(echo(c, [1.5, real.NegativeInfinity]), Ok([1.5, real.NegativeInfinity]))
-  assertEq(echo(c, [BigDecimal("1.10"), BigDecimal("-2")]), Ok([BigDecimal("1.10"), BigDecimal("-2")]))
   assertEq(
-    c.queryValue[Vector[string]]("select $1::text[]", ["a", "b c", "", "NULL", "x,y", "q\"\\", "日本"]),
-    Ok(["a", "b c", "", "NULL", "x,y", "q\"\\", "日本"])
+    echo(c, [BigDecimal("1.10"), BigDecimal("-2")]),
+    Ok([BigDecimal("1.10"), BigDecimal("-2")]),
+  )
+  assertEq(
+    c.queryValue[Vector[string]](
+      "select $1::text[]",
+      ["a", "b c", "", "NULL", "x,y", "q\"\\", "日本"],
+    ),
+    Ok(["a", "b c", "", "NULL", "x,y", "q\"\\", "日本"]),
   )
   assertEq(echo(c, [Uuid.Nil]), Ok([Uuid.Nil]))
   assertEq(echo(c, [date(2020, 1, 2)]), Ok([date(2020, 1, 2)]))
@@ -271,7 +302,10 @@ arrays() -> Result[unit, PgError]
   assertEq(echo(c, ["ab".bytes]), Ok(["ab".bytes]))
   assertEq(echo(c, [Some(1), None, Some(3)]), Ok([Some(1), None, Some(3)]))
   // An empty array, of a type the statement settles.
-  assertEq(c.queryValue[Vector[int]]("select $1::int[]", Vector.empty[int]()), Ok(Vector.empty[int]()))
+  assertEq(
+    c.queryValue[Vector[int]]("select $1::int[]", Vector.empty[int]()),
+    Ok(Vector.empty[int]()),
+  )
   assertEq(binaryOf[Vector[int]](c, "'{}'::int[]"), Ok(Vector.empty[int]()))
   assertEq(textOf[Vector[int]](c, "'{}'::int[]"), Ok(Vector.empty[int]()))
   // Two dimensions read as vectors of vectors, in both protocols.
@@ -279,11 +313,14 @@ arrays() -> Result[unit, PgError]
   assertEq(textOf[Vector[Vector[int]]](c, "'{{1,2},{3,4}}'::int[]"), Ok([[1, 2], [3, 4]]))
   assertEq(
     textOf[Vector[Option[string]]](c, "array['a b', null, 'c\"d', '']"),
-    Ok([Some("a b"), None, Some("c\"d"), Some("")])
+    Ok([Some("a b"), None, Some("c\"d"), Some("")]),
   )
   assertEq(textOf[Vector[int]](c, "'[0:1]={5,6}'::int[]"), Ok([5, 6]))
   assertEq(binaryOf[Vector[BigDecimal]](c, "array[1.5, null]::numeric[]").isErr, true)
-  assertEq(binaryOf[Vector[Option[BigDecimal]]](c, "array[1.5, null]::numeric[]"), Ok([Some(BigDecimal("1.5")), None]))
+  assertEq(
+    binaryOf[Vector[Option[BigDecimal]]](c, "array[1.5, null]::numeric[]"),
+    Ok([Some(BigDecimal("1.5")), None]),
+  )
   assertEq(textOf[Vector[Json]](c, "array['{\"a\":1}'::jsonb]"), Ok([Json.obj(("a", Json.num(1)))]))
   c.close()
 
@@ -292,7 +329,19 @@ nulls() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  for t in ["int", "bigint", "text", "bytea", "uuid", "date", "timestamptz", "numeric", "jsonb", "int[]", "time"]
+  for t in [
+    "int",
+    "bigint",
+    "text",
+    "bytea",
+    "uuid",
+    "date",
+    "timestamptz",
+    "numeric",
+    "jsonb",
+    "int[]",
+    "time",
+  ]
     val row = c.queryOne(s"select null::$t as v")?.get
     assertEq(row.get[Option[string]]("v"), Ok(None))
     assertEq(row.get[PgValue]("v"), Ok(PgNull))
@@ -302,7 +351,7 @@ nulls() -> Result[unit, PgError]
   assertEq(c.queryValue[Option[int]]("select $1::int", none), Ok(None))
   assertEq(
     c.queryValue[int]("select null::int").err.map(e -> e.toString),
-    Some("cannot read column `int4`: it is NULL; read it as an Option")
+    Some("cannot read column `int4`: it is NULL; read it as an Option"),
   )
   assertEq(textOf[Option[long]](c, "null::bigint"), Ok(None))
   c.close()
@@ -315,13 +364,16 @@ wrongType() -> Result[unit, PgError]
   val row = c.queryOne("select 1 as n, 'x' as s")?.get
   assertEq(
     row.get[string]("n").err.map(e -> e.toString),
-    Some("cannot read column `n`: it holds an integer (integer), which is not the type asked for")
+    Some("cannot read column `n`: it holds an integer (integer), which is not the type asked for"),
   )
   assertEq(
     row.get[int]("missing").err.map(e -> e.toString),
-    Some("cannot read column `missing`: the result has no such column")
+    Some("cannot read column `missing`: the result has no such column"),
   )
-  assertEq(row.get[int](2).err.map(e -> e.toString), Some("cannot read column `#2`: the row has 2 columns"))
+  assertEq(
+    row.get[int](2).err.map(e -> e.toString),
+    Some("cannot read column `#2`: the row has 2 columns"),
+  )
   assertEq(row.get[int](0), Ok(1))
   assertEq(row.get[PgValue](0), Ok(PgInt(1)))
   assertEq(row.names, ["n", "s"])

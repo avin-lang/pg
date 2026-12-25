@@ -24,7 +24,7 @@ private val CopySignature: Vector[int] = [
   255,
   13,
   10,
-  0
+  0,
 ]
 
 impl Connection
@@ -50,16 +50,28 @@ impl Connection
   //
   // The configuration's `queryTracer` sees one statement, `COPY <table> (<columns>) FROM STDIN`, and
   // the rows copied.
-  copyFrom(table: string, columns: Vector[string], rows: Iterable[Vector[ToPg]]) -> Result[long, PgError]
+  copyFrom(
+      table: string,
+      columns: Vector[string],
+      rows: Iterable[Vector[ToPg]],
+  ) -> Result[long, PgError]
     val quoted = quotedTable(table)
-    traceCopy(s"COPY $quoted${columnList(columns)} FROM STDIN", () -> copyRows(quoted, columns, rows))
+    traceCopy(
+      s"COPY $quoted${columnList(columns)} FROM STDIN",
+      () -> copyRows(quoted, columns, rows),
+    )
 
-  private copyRows(quoted: string, columns: Vector[string], rows: Iterable[Vector[ToPg]]) -> Result[long, PgError]
+  private copyRows(
+      quoted: string,
+      columns: Vector[string],
+      rows: Iterable[Vector[ToPg]],
+  ) -> Result[long, PgError]
     usable()?
     val names = if columns.isEmpty then "*" else columns.map(quotedName).mkString(", ")
     val types = described(s"SELECT $names FROM $quoted")?
     val binary = types.forall(c -> copiesBinary(c.typeOid))
-    val sql = s"COPY $quoted${columnList(columns)} FROM STDIN" + (if binary then " (FORMAT binary)" else "")
+    val sql = s"COPY $quoted${columnList(columns)} FROM STDIN"
+      + (if binary then " (FORMAT binary)" else "")
     val source = rows.iterator()
     var started = false
     var n = 0
@@ -214,7 +226,8 @@ impl Connection
         if out.length > 5 then send(out.close())?
         while failure.isEmpty and (reader.pending or input.readable())
           val m = receive()?
-          if m.kind != 'E' then return broke(Protocol(s"unexpected message `${m.kind}` during COPY"))
+          if m.kind != 'E'
+            return broke(Protocol(s"unexpected message `${m.kind}` during COPY"))
           failure = Some(Server(diagnosticOf(m)))
       // After an error the server has left copy-in mode and sends ReadyForQuery unasked.
       if failure.isEmpty
@@ -255,7 +268,9 @@ impl Connection
       reader.next() match
         Ok(m) ->
           m.kind match
-            'G' -> if send(Out().begin('f').cstring("the COPY was cancelled").close()).isErr then return
+            'G' -> if send(
+              Out().begin('f').cstring("the COPY was cancelled").close()
+            ).isErr then return
             'Z' ->
               status = char(In(m.body).byte1())
               answered = true
@@ -272,7 +287,7 @@ impl Connection
   private copyingOut(
       sql: string,
       take: (Array[byte]) -> Result[unit, PgError],
-      done: () -> Result[unit, PgError]
+      done: () -> Result[unit, PgError],
   ) -> Result[long, PgError]
     val out = Out()
     out.begin('Q').cstring(sql).close()
@@ -307,7 +322,10 @@ private copiesBinary(oid: int) -> bool = isKnown(oid) or isKnown(elementOf(oid))
 
 // A table's name, each part of a schema-qualified one quoted; a part already quoted is kept as it is.
 private quotedTable(table: string) -> string =
-  table.split(".").map(part -> if part.startsWith("\"") then part else quotedName(part)).mkString(".")
+  table
+    .split(".")
+    .map(part -> if part.startsWith("\"") then part else quotedName(part))
+    .mkString(".")
 
 // The parenthesised list of `columns`, or nothing for every column.
 private columnList(columns: Vector[string]) -> string =
@@ -315,7 +333,12 @@ private columnList(columns: Vector[string]) -> string =
 
 // Writes `row`, the `n`th, to `out` as a tuple of COPY's binary format: the field count, then each
 // value's length and bytes, -1 for NULL.
-private binaryRowTo(out: Out, columns: Vector[Column], row: Vector[ToPg], n: int) -> Result[unit, PgError]
+private binaryRowTo(
+    out: Out,
+    columns: Vector[Column],
+    row: Vector[ToPg],
+    n: int,
+) -> Result[unit, PgError]
   out.int16(columns.length)
   var i = 0
   while i < columns.length
@@ -324,11 +347,10 @@ private binaryRowTo(out: Out, columns: Vector[Column], row: Vector[ToPg], n: int
     if v == PgNull
       out.int32(-1)
     else
-      val bytes = copyBinary(c.typeOid, v).okOr(
-        Config(
+      val bytes = copyBinary(c.typeOid, v)
+        .okOr(Config(
           s"row $n, column `${c.name}`: ${kindOf(v)} cannot be written as ${typeName(c.typeOid)}"
-        )
-      )?
+        ))?
       out.int32(bytes.length).raw(bytes)
     i += 1
   Ok(())
@@ -337,11 +359,17 @@ private binaryRowTo(out: Out, columns: Vector[Column], row: Vector[ToPg], n: int
 // converts a parameter sent as text.
 private copyBinary(oid: int, v: PgValue) -> Option[Vector[byte]] = encodeBinary(oid, v) match
   Some(bytes) -> Some(bytes)
-  None -> textOf(v).ok.flatMap(text -> textValue(oid, text)).flatMap(converted -> encodeBinary(oid, converted))
+  None -> textOf(v).ok.flatMap(text -> textValue(oid, text)).flatMap(converted ->
+    encodeBinary(oid, converted))
 
 // Writes `row`, the `n`th, to `out` as a line of COPY's text format: the values separated by tabs,
 // NULL written `\N`, and backslashes and line breaks escaped.
-private textRowTo(out: Out, columns: Vector[Column], row: Vector[ToPg], n: int) -> Result[unit, PgError]
+private textRowTo(
+    out: Out,
+    columns: Vector[Column],
+    row: Vector[ToPg],
+    n: int,
+) -> Result[unit, PgError]
   var i = 0
   while i < columns.length
     if i > 0 then out.byte1(int('\t'))
@@ -392,7 +420,8 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
       if data.length - at < CopySignature.length + 8 then return Ok(-1)
       var i = 0
       while i < CopySignature.length
-        if r.byte1() != CopySignature(i) then return Err(Protocol("COPY's binary data has no signature"))
+        if r.byte1() != CopySignature(i)
+          return Err(Protocol("COPY's binary data has no signature"))
         i += 1
       r.int32()
       val extension = r.int32()
@@ -406,7 +435,8 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
     if count == -1
       ended = true
       return Ok(r.at)
-    if count != columns.length then return Err(Protocol(s"a COPY row of $count values for ${columns.length} columns"))
+    if count != columns.length
+      return Err(Protocol(s"a COPY row of $count values for ${columns.length} columns"))
     val values = Buffer[PgValue]()
     var i = 0
     while i < count
@@ -417,7 +447,8 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
         val bytes = r.bytes(length)
         if r.failed then return Ok(-1)
         val c = columns(i)
-        values.addOne(decodeBinary(c.typeOid, bytes).mapErr(e -> Protocol(s"column `${c.name}`: $e"))?)
+        values.addOne(decodeBinary(c.typeOid, bytes).mapErr(e ->
+          Protocol(s"column `${c.name}`: $e"))?)
       if r.failed then return Ok(-1)
       i += 1
     out.addOne(Row(columns, values.toVector))
@@ -436,9 +467,11 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
     while i <= end
       val b = if i < end then int(data(i)) else 9
       if b == 9
-        if values.length >= columns.length then return Err(Protocol("a COPY line of too many values"))
+        if values.length >= columns.length
+          return Err(Protocol("a COPY line of too many values"))
         val c = columns(values.length)
-        values.addOne(if isNull then PgNull else decodeText(c.typeOid, string.fromUtf8Lossy(field.toArray())))
+        values.addOne(if isNull then PgNull
+          else decodeText(c.typeOid, string.fromUtf8Lossy(field.toArray())))
         field = Buffer[byte]()
         isNull = false
         i += 1
@@ -452,9 +485,8 @@ private class CopyDecoder(val columns: Vector[Column], val binary: bool)
       else
         field.addOne(byte(b))
         i += 1
-    if values.length != columns.length then return Err(
-      Protocol(s"a COPY line of ${values.length} values for ${columns.length} columns")
-    )
+    if values.length != columns.length
+      return Err(Protocol(s"a COPY line of ${values.length} values for ${columns.length} columns"))
     out.addOne(Row(columns, values.toVector))
     Ok(end + 1)
 

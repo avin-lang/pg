@@ -81,7 +81,7 @@ data PgConfig(
     traceParameters: bool = false,
     hosts: Vector[Host] = [],
     targetSessionAttrs: TargetSessionAttrs = AnySession,
-    pgbouncer: bool = false
+    pgbouncer: bool = false,
 )
 
 impl PgConfig
@@ -110,9 +110,8 @@ object PgConfig
   private fromUrl(text: string) -> Result[PgConfig, PgError]
     val (single, listed) = hostList(text)?
     val url = Url.parse(single).mapErr(e -> Config(s"not a URL: ${e.message}"))?
-    if url.scheme != "postgres" and url.scheme != "postgresql" then return Err(
-      Config(s"the scheme is `${url.scheme}`, not `postgres`")
-    )
+    if url.scheme != "postgres" and url.scheme != "postgresql"
+      return Err(Config(s"the scheme is `${url.scheme}`, not `postgres`"))
     var config = PgConfig()
     url.host match
       Some(h) -> if h != "" then config = config with {host = h.stripPrefix("[").stripSuffix("]")}
@@ -123,10 +122,11 @@ object PgConfig
     url.userInfo match
       Some(info) ->
         val colon = info.indexOf(":")
-        val (user, password) = if colon < 0 then (info, None) else (
-          info.slice(0, colon),
-          Some(info.slice(colon + 1, info.byteLength))
-        )
+        val (user, password) =
+          if colon < 0
+            (info, None)
+          else
+            (info.slice(0, colon), Some(info.slice(colon + 1, info.byteLength)))
         val decodedUser = decoded(user)?
         if decodedUser != "" then config = config with {user = decodedUser}
         password match
@@ -152,11 +152,10 @@ object PgConfig
         "password" -> config = config with {password = Some(value)}
         "dbname" -> config = config with {database = Some(value)}
         _ -> config = option(config, key, value)?
-    if ports.length > 1 and ports.length != names.length then return Err(
-      Config(s"${ports.length} ports for ${names.length} hosts")
-    )
+    if ports.length > 1 and ports.length != names.length
+      return Err(Config(s"${ports.length} ports for ${names.length} hosts"))
     val servers = Buffer[Host]()
-    for i in 0 ..< names.length
+    for i in 0..<names.length
       if names(i) == "" then return Err(Config("an empty host in the host list"))
       val port = if ports.isEmpty then 5432 else portOf(ports(if ports.length == 1 then 0 else i))?
       servers.addOne(Host(names(i), port))
@@ -196,11 +195,13 @@ private hostOf(entry: string) -> Result[Host, PgError]
     val name = entry.slice(1, close)
     val rest = entry.slice(close + 1, entry.byteLength)
     if rest == "" then return Ok(Host(name))
-    if not rest.startsWith(":") then return Err(Config(s"the host `$entry` is not `[address]:port`"))
+    if not rest.startsWith(":")
+      return Err(Config(s"the host `$entry` is not `[address]:port`"))
     return Ok(Host(name, portOf(rest.slice(1, rest.byteLength))?))
-  if colon < 0 then Ok(Host(entry)) else Ok(
-    Host(entry.slice(0, colon), portOf(entry.slice(colon + 1, entry.byteLength))?)
-  )
+  if colon < 0
+    Ok(Host(entry))
+  else
+    Ok(Host(entry.slice(0, colon), portOf(entry.slice(colon + 1, entry.byteLength))?))
 
 private portOf(text: string) -> Result[int, PgError] = text.toIntOption match
   Some(n) if 0 < n <= 65535 -> Ok(n)
@@ -222,7 +223,8 @@ private keywords(text: string) -> Result[Vector[(string, string)], PgError]
       i += 1
     while i < n and chars(i).isWhitespace
       i += 1
-    if i >= n or chars(i) != '=' then return Err(Config(s"`${key.mkString("")}` has no `=` and value"))
+    if i >= n or chars(i) != '='
+      return Err(Config(s"`${key.mkString("")}` has no `=` and value"))
     i += 1
     while i < n and chars(i).isWhitespace
       i += 1
@@ -238,7 +240,8 @@ private keywords(text: string) -> Result[Vector[(string, string)], PgError]
             value.append(chars(i))
           c -> value.append(c)
         i += 1
-      if not closed then return Err(Config(s"the value of `${key.mkString("")}` has no closing quote"))
+      if not closed
+        return Err(Config(s"the value of `${key.mkString("")}` has no closing quote"))
     else
       while i < n and not chars(i).isWhitespace
         if chars(i) == '\\' and i + 1 < n then i += 1
@@ -247,12 +250,15 @@ private keywords(text: string) -> Result[Vector[(string, string)], PgError]
     out.addOne((key.mkString(""), value.mkString("")))
   Ok(out.toVector)
 
-private decoded(text: string) -> Result[string, PgError] = Url.decode(text).mapErr(
-  e -> Config(s"bad percent-encoding: ${e.message}")
-)
+private decoded(text: string) -> Result[string, PgError] =
+  Url.decode(text).mapErr(e -> Config(s"bad percent-encoding: ${e.message}"))
 
 // `config` with the URL option `name` set to `value`.
-private option(config: PgConfig, name: string, value: string) -> Result[PgConfig, PgError] = name match
+private option(
+    config: PgConfig,
+    name: string,
+    value: string,
+) -> Result[PgConfig, PgError] = name match
   "sslmode" -> value match
     "disable" -> Ok(config with {sslMode = Disable})
     "prefer" -> Ok(config with {sslMode = Prefer})
@@ -266,9 +272,11 @@ private option(config: PgConfig, name: string, value: string) -> Result[PgConfig
     Some(n) -> Ok(config with {connectTimeout = if n > 0 then Some(n.seconds) else None})
     None -> Err(Config(s"connect_timeout `$value` is not a whole number of seconds"))
   "statement_cache_size" -> value.toIntOption match
-    Some(n) -> if n >= 0 then Ok(config with {statementCacheSize = n}) else Err(
-      Config("statement_cache_size is negative")
-    )
+    Some(n) ->
+      if n >= 0
+        Ok(config with {statementCacheSize = n})
+      else
+        Err(Config("statement_cache_size is negative"))
     None -> Err(Config(s"statement_cache_size `$value` is not a whole number"))
   "target_session_attrs" -> value match
     "any" -> Ok(config with {targetSessionAttrs = AnySession})
@@ -277,11 +285,8 @@ private option(config: PgConfig, name: string, value: string) -> Result[PgConfig
     "primary" -> Ok(config with {targetSessionAttrs = Primary})
     "standby" -> Ok(config with {targetSessionAttrs = Standby})
     "prefer-standby" -> Ok(config with {targetSessionAttrs = PreferStandby})
-    _ -> Err(
-      Config(
-        s"target_session_attrs `$value` is not one of any, read-write, read-only, primary, standby and prefer-standby"
-      )
-    )
+    _ ->
+      Err(Config(s"target_session_attrs `$value` is not one of any, read-write, read-only, primary, standby and prefer-standby"))
   "pgbouncer" -> value match
     "true" -> Ok(config with {pgbouncer = true})
     "false" -> Ok(config with {pgbouncer = false})

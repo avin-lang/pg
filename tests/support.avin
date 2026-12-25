@@ -11,9 +11,13 @@ import dev.avinlang.pg.{Connection, PgError}
 // The server's URL with `options` as its query, or `None`, saying the test is skipped, where
 // `PG_TEST_URL` is not set.
 testUrl(options: string = "sslmode=disable") -> Option[string] = process.env("PG_TEST_URL") match
-  Some(base) -> Some(if options == "" then base elif base.contains("?") then s"$base&$options" else s"$base?$options")
+  Some(base) -> Some(if options == "" then base
+    elif base.contains("?") then s"$base&$options"
+    else s"$base?$options")
   None ->
-    println("skipped: PG_TEST_URL is not set; run `scripts/test-db.zsh start` and export what it prints")
+    println(
+      "skipped: PG_TEST_URL is not set; run `scripts/test-db.zsh start` and export what it prints"
+    )
     None
 
 // The same server's URL as user `user` with `password`.

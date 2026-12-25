@@ -9,7 +9,8 @@ import avin.time.{Instant, millis}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  BadColumn, Closed, Connection, Diagnostic, FromRow, PgColumn, PgConfig, PgError, QueryResult, Server
+  BadColumn, Closed, Connection, Diagnostic, FromRow, PgColumn, PgConfig, PgError, QueryResult,
+  Server
 }
 
 @test("the simple protocol: several statements, their tags and rows, all in text")
@@ -17,9 +18,7 @@ simpleProtocol() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  val results = c.simpleQuery(
-    "create temp table t (id int, name text); insert into t values (1, 'a'), (2, null); select * from t order by id; update t set name = 'b'"
-  )?
+  val results = c.simpleQuery("create temp table t (id int, name text); insert into t values (1, 'a'), (2, null); select * from t order by id; update t set name = 'b'")?
   assertEq(results.map(r -> r.tag), ["CREATE TABLE", "INSERT 0 2", "SELECT 2", "UPDATE 2"])
   assertEq(results.map(r -> r.affected), [long(0), long(2), long(2), long(2)])
   val rows = results(2).rows
@@ -48,33 +47,37 @@ extendedProtocol() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  assertEq(c.execute("create temp table items (id serial primary key, name text not null, price numeric)"), Ok(long(0)))
+  assertEq(
+    c.execute("create temp table items (id serial primary key, name text not null, price numeric)"),
+    Ok(long(0)),
+  )
   assertEq(
     c.execute(
       "insert into items (name, price) values ($1, $2), ($3, $4)",
       "pen",
       BigDecimal("1.25"),
       "ink",
-      BigDecimal("9")
+      BigDecimal("9"),
     ),
-    Ok(long(2))
+    Ok(long(2)),
   )
   assertEq(c.execute("update items set price = price * 2 where name = $1", "pen"), Ok(long(1)))
   assertEq(c.execute("update items set price = 0 where name = $1", "nothing"), Ok(long(0)))
-  val rows = c.query("select name, price from items where price > $1 order by name", BigDecimal("1"))?
+  val rows =
+    c.query("select name, price from items where price > $1 order by name", BigDecimal("1"))?
   assertEq(rows.map(r -> r.get[string]("name")), [Ok("ink"), Ok("pen")])
   assertEq(rows(1).get[BigDecimal]("price"), Ok(BigDecimal("2.50")))
   assertEq(c.queryOne("select name from items where id = $1", 99)?, None)
   assertEq(c.queryValue[long]("select count(*) from items"), Ok(long(2)))
   assertEq(
     c.queryValue[long]("select 1 where false").err.map(e -> e.toString),
-    Some("cannot read column `#0`: the statement returned no rows")
+    Some("cannot read column `#0`: the statement returned no rows"),
   )
   assertEq(c.execute("delete from items"), Ok(long(2)))
   // A statement's parameters must all be given.
   assertEq(
     c.query("select $1::int, $2::int", 1).err.map(e -> e.toString),
-    Some("bad connection settings: the statement has 2 parameters and 1 were given")
+    Some("bad connection settings: the statement has 2 parameters and 1 were given"),
   )
   c.close()
 
@@ -85,7 +88,7 @@ statementCache() -> Result[unit, PgError]
     None -> return Ok(())
   val prepared = "select count(*) from pg_prepared_statements"
   val base = c.cachedStatements
-  for i in 0 ..< 5
+  for i in 0..<5
     assertEq(c.queryValue[int]("select $1::int * 2", i), Ok(i * 2))
   assertEq(c.cachedStatements, base + 1)
   // The same text with parameters of other types is another statement.
@@ -100,7 +103,7 @@ cacheEviction() -> Result[unit, PgError]
     Some(u) -> u
     None -> return Ok(())
   val c = pg.connect(url)?
-  for i in 0 ..< 6
+  for i in 0..<6
     assertEq(c.queryValue[int](s"select $i"), Ok(i))
     assert(c.cachedStatements <= 2)
   // Each statement the cache dropped is closed on the server along with the next one prepared: the
@@ -182,7 +185,7 @@ uniqueViolation() -> Result[unit, PgError]
   assertEq(e.code, Some("23505"))
   assertEq(
     e.toString,
-    "the server answered ERROR 23505: duplicate key value violates unique constraint \"people_email_key\""
+    "the server answered ERROR 23505: duplicate key value violates unique constraint \"people_email_key\"",
   )
   // The connection is ready for the next statement.
   assertEq(c.queryValue[long]("select count(*) from people"), Ok(long(1)))
@@ -243,28 +246,32 @@ derivedRows() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  val items = c.queryAs[Item](
-    "select 2 as id, 'ink' as name, null::numeric as price union all select 1, 'pen', 1.5 order by id"
-  )?
+  val items = c.queryAs[Item]("select 2 as id, 'ink' as name, null::numeric as price union all select 1, 'pen', 1.5 order by id")?
   assertEq(items, [Item(1, "pen", Some(BigDecimal("1.5"))), Item(2, "ink", None)])
   // Columns may come in any order, and extra ones are left alone.
   assertEq(
     c.queryAs[Item]("select 'x' as extra, 9.99 as price, 'cap' as name, 3 as id")?,
-    [Item(3, "cap", Some(BigDecimal("9.99")))]
+    [Item(3, "cap", Some(BigDecimal("9.99")))],
   )
   val stamp = c.queryOne("select 'epoch'::timestamptz as created_at")?.get.decode[Stamp]()
   assertEq(stamp.map(s -> (s.created.epochMicros, s.label)), Ok((long(0), "none")))
-  assertEq(c.queryAs[Stamp]("select 'epoch'::timestamptz as created_at, 'set' as label")?(0).label, "set")
+  assertEq(
+    c.queryAs[Stamp]("select 'epoch'::timestamptz as created_at, 'set' as label")?(0).label,
+    "set",
+  )
   // A column absent, or of the wrong type, is a Column error naming it.
   assertEq(
     c.queryAs[Item]("select 1 as id, 'x' as name").err,
-    Some(BadColumn("price", "the result has no such column"))
+    Some(BadColumn("price", "the result has no such column")),
   )
   assertEq(
     c.queryAs[Item]("select 'one' as id, 'x' as name, 1.0 as price").err,
-    Some(BadColumn("id", "it holds text (text), which is not the type asked for"))
+    Some(BadColumn("id", "it holds text (text), which is not the type asked for")),
   )
-  assertEq(c.queryAs[Stamp]("select 1 as created").err, Some(BadColumn("created_at", "the result has no such column")))
+  assertEq(
+    c.queryAs[Stamp]("select 1 as created").err,
+    Some(BadColumn("created_at", "the result has no such column")),
+  )
   c.close()
 
 @test("a closed connection answers Closed, and closing again does nothing")

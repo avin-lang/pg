@@ -11,8 +11,8 @@ import avin.time.{Duration, millis, monotonic, seconds}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Closed, Config, Connection, Disconnected, Dropped, Io, ListenEvent, Listener, Notification, Notified, PgConfig,
-  PgError, Reconnected, Server
+  Closed, Config, Connection, Disconnected, Dropped, Io, ListenEvent, Listener, Notification,
+  Notified, PgConfig, PgError, Reconnected, Server
 }
 
 // The test server's settings, or `None` where the test is skipped.
@@ -23,7 +23,7 @@ private testConfig() -> Option[PgConfig] = testUrl().map(u -> PgConfig.parse(u) 
 // Sends `each` notifications `t:0`, `t:1`… on `load` from a connection of its own.
 private sendAll(config: PgConfig, t: int, each: int) -> Result[unit, PgError]
   val c = pg.connect(config)?
-  for i in 0 ..< each
+  for i in 0..<each
     notify(c, "load", s"$t:$i")?
   c.close()
 
@@ -98,7 +98,9 @@ largePayload() -> Result[unit, PgError]
   l.close()
   Ok(())
 
-@test("notifications sent in a transaction arrive only once it commits, and never where it rolls back")
+@test(
+  "notifications sent in a transaction arrive only once it commits, and never where it rolls back"
+)
 transactional() -> Result[unit, PgError]
   val config = testConfig() match
     Some(c) -> c
@@ -146,21 +148,24 @@ manySenders() -> Result[unit, PgError]
           Notified(n) -> got = got :+ n.payload
           other -> fail(s"unexpected $other")
       got)
-    val senders = (0 ..< threads).map(t -> s.spawn(() -> sendAll(config, t, each)))
+    val senders = (0..<threads).map(t -> s.spawn(() -> sendAll(config, t, each)))
     for sender in senders
       assertEq(sender.join(), Ok(()))
     consumer.join())
   assertEq(seen.length, threads * each)
   assertEq(seen.distinct.length, threads * each)
   // Each sender's notifications arrive in the order it sent them.
-  for t in 0 ..< threads
-    val mine = seen.filter(p -> p.startsWith(s"$t:")).map(p -> p.slice(p.indexOf(":") + 1, p.byteLength).toInt)
-    assertEq(mine, (0 ..< each).toVector)
+  for t in 0..<threads
+    val mine = seen.filter(p -> p.startsWith(s"$t:")).map(p ->
+      p.slice(p.indexOf(":") + 1, p.byteLength).toInt)
+    assertEq(mine, (0..<each).toVector)
   assertEq(l.dropped, long(0))
   l.close()
   Ok(())
 
-@test("a consumer that falls behind: the queue keeps its capacity, the rest are dropped and counted")
+@test(
+  "a consumer that falls behind: the queue keeps its capacity, the rest are dropped and counted"
+)
 backPressure() -> Result[unit, PgError]
   val config = testConfig() match
     Some(c) -> c
@@ -169,11 +174,11 @@ backPressure() -> Result[unit, PgError]
   val sender = pg.connect(config)?
   // Twenty in one transaction, so they reach the listener together, and nothing is taken meanwhile.
   sender.transaction(tx ->
-    for i in 0 ..< 20
+    for i in 0..<20
       notify(tx, "slow", s"$i")?
     Ok(()))?
   eventually(() -> l.dropped == 16)
-  for i in 0 ..< 4
+  for i in 0..<4
     assertEq(nextNotification(l).payload, s"$i")
   // The drop is reported once there is room, before anything sent later.
   notify(sender, "slow", "later")?
@@ -182,11 +187,11 @@ backPressure() -> Result[unit, PgError]
   assertEq(l.dropped, long(16))
   // Another overflow is reported the same way, without a new notification to carry it.
   sender.transaction(tx ->
-    for i in 0 ..< 6
+    for i in 0..<6
       notify(tx, "slow", s"again $i")?
     Ok(()))?
   eventually(() -> l.dropped == 18)
-  for i in 0 ..< 4
+  for i in 0..<4
     assertEq(nextNotification(l).payload, s"again $i")
   assertEq(nextEvent(l), Dropped(2))
   assertEq(l.events.receive(millis(100)), None)
@@ -198,7 +203,7 @@ backPressure() -> Result[unit, PgError]
 private terminate(admin: Connection, name: string) -> Result[unit, PgError]
   val ended = admin.queryValue[long](
     "select count(*) from (select pg_terminate_backend(pid) from pg_stat_activity where application_name = $1) t",
-    name
+    name,
   )?
   assertEq(ended, long(1))
   Ok(())
@@ -212,7 +217,7 @@ reconnects() -> Result[unit, PgError]
   val admin = pg.connect(config with {applicationName = Some("listen-admin")})?
   notify(admin, "rc1", "before")?
   assertEq(nextNotification(l).payload, "before")
-  for round in 1 .. 2
+  for round in 1..2
     terminate(admin, "listen-reconnect")?
     nextEvent(l) match
       Disconnected(e) -> assertEq(e.code, Some("57P01"))
@@ -228,13 +233,21 @@ reconnects() -> Result[unit, PgError]
   l.close()
   Ok(())
 
-@test("a listener that cannot reconnect keeps trying with its backoff, and listen meanwhile is kept")
+@test(
+  "a listener that cannot reconnect keeps trying with its backoff, and listen meanwhile is kept"
+)
 reconnectsLater() -> Result[unit, PgError]
   val config = testConfig() match
-    Some(c) -> c with {applicationName = Some("listen-later"), user = "listen_later_user", password = Some("pw")}
+    Some(c) -> c with {
+      applicationName = Some("listen-later"),
+      user = "listen_later_user",
+      password = Some("pw"),
+    }
     None -> return Ok(())
   val admin = pg.connect(testConfig().get with {applicationName = Some("listen-later-admin")})?
-  admin.simpleQuery("drop role if exists listen_later_user; create role listen_later_user login password 'pw'")?
+  admin.simpleQuery(
+    "drop role if exists listen_later_user; create role listen_later_user login password 'pw'"
+  )?
   val l = Listener.open(config, ["later"], minBackoff = millis(20), maxBackoff = millis(80))?
   // While the role may not log in, every attempt fails.
   admin.simpleQuery("alter role listen_later_user nologin")?
@@ -282,7 +295,7 @@ listenAtRunTime() -> Result[unit, PgError]
   assertEq(l.events.receive(millis(200)), None)
   // Calls from many threads at once.
   scope(s ->
-    for i in 0 ..< 20
+    for i in 0..<20
       s.spawn(() -> assertEq(l.listen(s"c$i"), Ok(()))))
   assertEq(l.channels().map(c -> c.length), Ok(20))
   notify(sender, "c17", "five")?
@@ -300,7 +313,7 @@ failures() -> Result[unit, PgError]
   assert(Listener.open(config, ["a\u{0}b"]) is Err(Config(_)))
   assertEq(
     Listener.open(config with {password = Some("wrong")}, ["x"]).map(_ -> ()).mapErr(e -> e.code),
-    Err(Some("28P01"))
+    Err(Some("28P01")),
   )
   assert(Listener.open(config with {port = 1}, ["x"]) is Err(Io(_)))
   val l = Listener.open(config, ["x"])?
@@ -347,9 +360,9 @@ toActor() -> Result[unit, PgError]
   val collector = spawnActor(Collector(100, done))
   val l = Listener.toActor(config, ["actor"], collector, (e, ack) -> Event(e, ack), window = 2)?
   val sender = pg.connect(config)?
-  for i in 0 ..< 100
+  for i in 0..<100
     notify(sender, "actor", s"$i")?
-  assertEq(done.future.await(seconds(10)), Some((0 ..< 100).map(i -> s"$i").toVector))
+  assertEq(done.future.await(seconds(10)), Some((0..<100).map(i -> s"$i").toVector))
   assertEq(l.dropped, long(0))
   sender.close()?
   l.close()
@@ -387,7 +400,10 @@ connectionHook() -> Result[unit, PgError]
   assertEq(c.queryValue[int]("select 7"), Ok(7))
   assertEq(
     heard.load(),
-    [Notification("hooked", "one", sender.backendPid), Notification("hooked", "two", sender.backendPid)]
+    [
+      Notification("hooked", "one", sender.backendPid),
+      Notification("hooked", "two", sender.backendPid),
+    ],
   )
   // Without a hook they are dropped, and statements are not disturbed.
   val plain = pg.connect(config)?
@@ -400,7 +416,9 @@ connectionHook() -> Result[unit, PgError]
   plain.close()?
   c.close()
 
-@test("waitForNotification answers what arrives while idle, None on its timeout, and the server's error")
+@test(
+  "waitForNotification answers what arrives while idle, None on its timeout, and the server's error"
+)
 waitForNotification() -> Result[unit, PgError]
   val config = testConfig() match
     Some(c) -> c with {applicationName = Some("listen-wait")}
@@ -413,7 +431,10 @@ waitForNotification() -> Result[unit, PgError]
   val sender = pg.connect(config with {applicationName = Some("listen-wait-sender")})?
   notify(sender, "waited", "one")?
   notify(sender, "waited", "two")?
-  assertEq(c.waitForNotification(seconds(10)), Ok(Some(Notification("waited", "one", sender.backendPid))))
+  assertEq(
+    c.waitForNotification(seconds(10)),
+    Ok(Some(Notification("waited", "one", sender.backendPid))),
+  )
   assertEq(c.waitForNotification(seconds(10)).map(n -> n.map(x -> x.payload)), Ok(Some("two")))
   // The connection still runs statements.
   assertEq(c.queryValue[int]("select 1"), Ok(1))

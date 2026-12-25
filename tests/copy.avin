@@ -21,8 +21,8 @@ import dev.avinlang.json
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Config, Connection, FromRow, Io, PgArray, PgBool, PgConfig, PgError, PgInt, PgNull, PgNumeric, PgOther, PgPool,
-  PgReal, PgText, PgValue, RolledBack, Row, Server, ToPg, Typed
+  Config, Connection, FromRow, Io, PgArray, PgBool, PgConfig, PgError, PgInt, PgNull, PgNumeric,
+  PgOther, PgPool, PgReal, PgText, PgValue, RolledBack, Row, Server, ToPg, Typed
 }
 
 // A connection and a fresh table of its own, `name`, which other connections see.
@@ -107,10 +107,9 @@ class SlowWriter(val pause: Duration): ByteWriter
 
 // ---- Typed rows in and out, binary ----
 
-private val everyType = (
-  "b bool, i2 int2, i4 int4, i8 int8, o oid, f4 float4, f8 float8, n numeric, t text, vc varchar(20), " + "bc char(3), nm name, ch \"char\", by bytea, u uuid, d date, tm time, ts timestamp, tz timestamptz, "
-    + "j json, jb jsonb, ai int4[], at text[], an numeric[], atm time[]"
-)
+private val everyType = ("b bool, i2 int2, i4 int4, i8 int8, o oid, f4 float4, f8 float8, n numeric, t text, vc varchar(20), "
+  + "bc char(3), nm name, ch \"char\", by bytea, u uuid, d date, tm time, ts timestamp, tz timestamptz, "
+  + "j json, jb jsonb, ai int4[], at text[], an numeric[], atm time[]")
 
 @test("copyFrom writes every type the client knows, NULLs included, and query and copyTo read them back alike")
 everyTypeRoundTrip() -> Result[unit, PgError]
@@ -144,7 +143,7 @@ everyTypeRoundTrip() -> Result[unit, PgError]
     [1, 2, 3],
     ["a", "b,c", "\"q\""],
     [BigDecimal("1.10"), BigDecimal("-2")],
-    [time(12, 0)]
+    [time(12, 0)],
   ]
   val extremes: Vector[ToPg] = [
     false,
@@ -171,9 +170,9 @@ everyTypeRoundTrip() -> Result[unit, PgError]
     Vector.empty[int](),
     Vector.empty[string](),
     Vector.empty[BigDecimal](),
-    Vector.empty[avin.time.Time]()
+    Vector.empty[avin.time.Time](),
   ]
-  val nulls: Vector[ToPg] = (0 ..< 25).map(_ -> PgNull).toVector
+  val nulls: Vector[ToPg] = (0..<25).map(_ -> PgNull).toVector
   assertEq(c.copyFrom("copy_types", [], [full, extremes, nulls])?, long(3))
   val queried = c.query("select * from copy_types order by i4 nulls last")?
   val out = copied(c, "select * from copy_types order by i4 nulls last")?
@@ -224,21 +223,18 @@ numericAndTime() -> Result[unit, PgError]
     "3.14159265358979323846264338327950288",
     "1000000000000000000000000000000000000000",
     "0.10",
-    "12345678.9"
+    "12345678.9",
   ]
   // Each written by copyFrom and by an INSERT, and the server's text for both compared.
-  val rows: Vector[Vector[ToPg]] = texts.indices.map(
-    i -> ([i, BigDecimal(texts(i)), time(1, 2, 3)]: Vector[ToPg])
-  ).toVector
+  val rows: Vector[Vector[ToPg]] =
+    texts.indices.map(i -> ([i, BigDecimal(texts(i)), time(1, 2, 3)]: Vector[ToPg])).toVector
   assertEq(c.copyFrom("copy_numeric", [], rows)?, long(texts.length))
   for i in texts.indices
     assertEq(
       c.queryValue[string]("select n::text from copy_numeric where k = $1", i)?,
-      c.queryValue[string](s"select '${BigDecimal(texts(i))}'::numeric::text")?
+      c.queryValue[string](s"select '${BigDecimal(texts(i))}'::numeric::text")?,
     )
-  c.simpleQuery(
-    "insert into copy_numeric values (100, 'NaN', '24:00:00'), (101, 'Infinity', '00:00:00'), (102, '-Infinity', '12:00')"
-  )?
+  c.simpleQuery("insert into copy_numeric values (100, 'NaN', '24:00:00'), (101, 'Infinity', '00:00:00'), (102, '-Infinity', '12:00')")?
   val back = copied(c, "select k, n, tm from copy_numeric order by k")?
   val queried = c.query("select k, n, tm from copy_numeric order by k")?
   assertEq(back.map(r -> r.values), queried.map(r -> r.values))
@@ -258,11 +254,14 @@ conversions() -> Result[unit, PgError]
     None -> return Ok(())
   val rows: Vector[Vector[ToPg]] = [
     ["42", 7, 1, "2024-01-02", "t"],
-    [PgInt(5), 2.5, BigDecimal("0.5"), "infinity", "f"]
+    [PgInt(5), 2.5, BigDecimal("0.5"), "infinity", "f"],
   ]
   assertEq(c.copyFrom("copy_convert", [], rows)?, long(2))
   val back = copied(c, "select * from copy_convert order by i")?
-  assertEq(back(0).values, [PgInt(5), PgNumeric(BigDecimal("2.5")), PgReal(0.5), pg.PgDate(Date.Max), PgBool(false)])
+  assertEq(
+    back(0).values,
+    [PgInt(5), PgNumeric(BigDecimal("2.5")), PgReal(0.5), pg.PgDate(Date.Max), PgBool(false)],
+  )
   assertEq(back(1).get[int]("i"), Ok(42))
   assertEq(back(1).get[BigDecimal]("n"), Ok(BigDecimal(7)))
   assertEq(back(1).get[real]("f"), Ok(1.0))
@@ -270,7 +269,7 @@ conversions() -> Result[unit, PgError]
   val bad: Vector[Vector[ToPg]] = [[1, 1, 1, "2024-01-01", true], ["abc", 1, 1, "2024-01-01", true]]
   assertEq(
     c.copyFrom("copy_convert", [], bad).err,
-    Some(Config("row 2, column `i`: text cannot be written as integer"))
+    Some(Config("row 2, column `i`: text cannot be written as integer")),
   )
   assertEq(countOf(c, "copy_convert")?, long(2))
   // An integer out of a smallint's range.
@@ -278,7 +277,7 @@ conversions() -> Result[unit, PgError]
   val big: Vector[Vector[ToPg]] = [[1, 1, 1, "2024-01-01", true, 40000]]
   assertEq(
     c.copyFrom("copy_convert", [], big).err,
-    Some(Config("row 1, column `s`: an integer cannot be written as smallint"))
+    Some(Config("row 1, column `s`: an integer cannot be written as smallint")),
   )
   assertEq(c.queryValue[int]("select 1")?, 1)
   Ok(())
@@ -292,7 +291,10 @@ wrongWidth() -> Result[unit, PgError]
   assertEq(c.copyFrom("copy_width", [], rows).err, Some(Config("row 3 has 1 values for 2 columns")))
   assertEq(countOf(c, "copy_width")?, long(0))
   val wide: Vector[Vector[ToPg]] = [[1, "x", true]]
-  assertEq(c.copyFrom("copy_width", ["a", "b"], wide).err, Some(Config("row 1 has 3 values for 2 columns")))
+  assertEq(
+    c.copyFrom("copy_width", ["a", "b"], wide).err,
+    Some(Config("row 1 has 3 values for 2 columns")),
+  )
   assertEq(c.copyFrom("copy_width", ["a"], [[1], [2]])?, long(2))
   assertEq(countOf(c, "copy_width")?, long(2))
   Ok(())
@@ -302,24 +304,27 @@ columnsAndNames() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  c.simpleQuery(
-    "drop schema if exists copy_schema cascade; create schema copy_schema; " + "create table copy_schema.\"Mixed Case\" (id int, \"Name\" text, \"we\"\"ird\" text, d int default 9)"
-  )?
+  c.simpleQuery("drop schema if exists copy_schema cascade; create schema copy_schema; "
+    + "create table copy_schema.\"Mixed Case\" (id int, \"Name\" text, \"we\"\"ird\" text, d int default 9)")?
   val rows: Vector[Vector[ToPg]] = [["b", 1, "x"], ["a", 2, "y"]]
   assertEq(c.copyFrom("copy_schema.Mixed Case", ["we\"ird", "id", "Name"], rows)?, long(2))
-  val back = copied(c, "select id, \"Name\", \"we\"\"ird\", d from copy_schema.\"Mixed Case\" order by id")?
+  val back =
+    copied(c, "select id, \"Name\", \"we\"\"ird\", d from copy_schema.\"Mixed Case\" order by id")?
   assertEq(
     back.map(r -> r.values),
     [
       [PgInt(1), PgText("x"), PgText("b"), PgInt(9)],
-      [PgInt(2), PgText("y"), PgText("a"), PgInt(9)]
-    ]
+      [PgInt(2), PgText("y"), PgText("a"), PgInt(9)],
+    ],
   )
   // A table already quoted is taken as written.
   assertEq(c.copyFrom("copy_schema.\"Mixed Case\"", ["id"], [[3]])?, long(1))
   // No such table or column: the server's error.
   assertEq(c.copyFrom("copy_missing", [], [[1]]).err.flatMap(e -> e.code), Some("42P01"))
-  assertEq(c.copyFrom("copy_schema.Mixed Case", ["nope"], [[1]]).err.flatMap(e -> e.code), Some("42703"))
+  assertEq(
+    c.copyFrom("copy_schema.Mixed Case", ["nope"], [[1]]).err.flatMap(e -> e.code),
+    Some("42703"),
+  )
   // Case matters: `mixed case` is another table.
   assertEq(c.copyFrom("copy_schema.mixed case", [], [[1]]).err.flatMap(e -> e.code), Some("42P01"))
   assertEq(countOf(c, "copy_schema.\"Mixed Case\"")?, long(3))
@@ -331,7 +336,7 @@ typedOut() -> Result[unit, PgError]
   val c = copyTable("copy_people", "id int, name text, email text") match
     Some(r) -> r?
     None -> return Ok(())
-  val people: Vector[Vector[ToPg]] = (1 ..< 1001).map(i ->
+  val people: Vector[Vector[ToPg]] = (1..<1001).map(i ->
     ([i, s"person $i", if i rem 2 == 0 then Some(s"p$i@x") else None]: Vector[ToPg])).toVector
   assertEq(c.copyFrom("copy_people", [], people)?, long(1000))
   val seen = Buffer[CopyPerson]()
@@ -351,7 +356,7 @@ typedOut() -> Result[unit, PgError]
   // A row that does not fit the type stops it as well.
   assertEq(
     c.copyToAs[CopyPerson]("select id, name from copy_people", _ -> Ok(())).err.map(e -> e.message),
-    Some("cannot read column `email`: the result has no such column")
+    Some("cannot read column `email`: the result has no such column"),
   )
   assertEq(c.queryValue[int]("select 2")?, 2)
   Ok(())
@@ -363,14 +368,13 @@ textFormat() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
     None -> return Ok(())
-  c.simpleQuery(
-    "drop table if exists copy_text; drop type if exists copy_mood; create type copy_mood as enum ('sad', 'ok'); " + "create table copy_text (k int, ip inet, mood copy_mood, span interval, s text, arr int4[])"
-  )?
+  c.simpleQuery("drop table if exists copy_text; drop type if exists copy_mood; create type copy_mood as enum ('sad', 'ok'); "
+    + "create table copy_text (k int, ip inet, mood copy_mood, span interval, s text, arr int4[])")?
   val tricky = "tab\there\nnew line\\back\\slash \\N ☕\r"
   val rows: Vector[Vector[ToPg]] = [
     [1, PgText("192.168.0.1/32"), "ok", "1 day 02:03:04", tricky, [1, 2]],
     [2, PgNull, PgNull, PgNull, "", Vector.empty[int]()],
-    [3, "::1", "sad", "-1 mons", "\\N", PgNull]
+    [3, "::1", "sad", "-1 mons", "\\N", PgNull],
   ]
   assertEq(c.copyFrom("copy_text", [], rows)?, long(3))
   assertEq(c.queryValue[string]("select s from copy_text where k = 1")?, tricky)
@@ -398,7 +402,10 @@ emptyCopy() -> Result[unit, PgError]
   val none: Vector[Vector[ToPg]] = []
   assertEq(c.copyFrom("copy_empty", [], none)?, long(0))
   assertEq(c.copyIn("copy copy_empty from stdin", PieceReader(Array.empty[byte](), 10))?, long(0))
-  assertEq(c.copyIn("copy copy_empty from stdin (format csv)", PieceReader(Array.empty[byte](), 10))?, long(0))
+  assertEq(
+    c.copyIn("copy copy_empty from stdin (format csv)", PieceReader(Array.empty[byte](), 10))?,
+    long(0),
+  )
   // A COPY of no rows writes nothing at all, not even an empty write.
   val nothing = Collected()
   assertEq(c.copyOut("copy copy_empty to stdout", nothing)?, long(0))
@@ -420,14 +427,17 @@ emptyCopy() -> Result[unit, PgError]
 
 // ---- Raw text and CSV ----
 
-@test("copyIn sends a reader's text and CSV as they are, a chunk at a time, and answers the rows copied")
+@test(
+  "copyIn sends a reader's text and CSV as they are, a chunk at a time, and answers the rows copied"
+)
 rawIn() -> Result[unit, PgError]
   val c = copyTable("copy_raw", "id int, name text, note text") match
     Some(r) -> r?
     None -> return Ok(())
   val text = "1\tada\t\\N\n2\tgrace\ttab\\there\n"
   assertEq(c.copyIn("copy copy_raw from stdin", PieceReader(text.bytes.toArray(), 3))?, long(2))
-  val csv = "id,name,note\n" + (3 ..< 20003).map(i -> s"$i,\"name, $i\",\"said \"\"hi\"\"\"\n").mkString("")
+  val csv = "id,name,note\n"
+    + (3..<20003).map(i -> s"$i,\"name, $i\",\"said \"\"hi\"\"\"\n").mkString("")
   val reader = PieceReader(csv.bytes.toArray(), 100000)
   assertEq(c.copyIn("copy copy_raw from stdin (format csv, header true)", reader)?, long(20000))
   // The reader was asked for at most one chunk at a time, and read to its end.
@@ -437,7 +447,7 @@ rawIn() -> Result[unit, PgError]
   assertEq(c.queryValue[Option[string]]("select note from copy_raw where id = 1")?, None)
   assertEq(
     c.queryValue[string]("select name || '|' || note from copy_raw where id = 20002")?,
-    "name, 20002|said \"hi\""
+    "name, 20002|said \"hi\"",
   )
   assertEq(countOf(c, "copy_raw")?, long(20002))
   Ok(())
@@ -453,8 +463,11 @@ rawOut() -> Result[unit, PgError]
   assertEq(text.text, "1\tn1\n2\tn2\n3\tn3\n")
   val csv = Collected()
   assertEq(
-    c.copyOut("copy (select * from copy_rawout order by id desc) to stdout (format csv, header true)", csv)?,
-    long(3)
+    c.copyOut(
+      "copy (select * from copy_rawout order by id desc) to stdout (format csv, header true)",
+      csv,
+    )?,
+    long(3),
   )
   assertEq(csv.text, "id,name\n3,n3\n2,n2\n1,n1\n")
   val binary = Collected()
@@ -463,16 +476,25 @@ rawOut() -> Result[unit, PgError]
   // What copyOut writes, copyIn reads back.
   c.simpleQuery("create temp table copy_rawout2 (like copy_rawout)")?
   assertEq(
-    c.copyIn("copy copy_rawout2 from stdin (format csv, header true)", PieceReader(csv.bytes.toArray(), 5))?,
-    long(3)
+    c.copyIn(
+      "copy copy_rawout2 from stdin (format csv, header true)",
+      PieceReader(csv.bytes.toArray(), 5),
+    )?,
+    long(3),
   )
   assertEq(countOf(c, "copy_rawout2")?, long(3))
   c.simpleQuery("create temp table copy_rawout3 (like copy_rawout)")?
   assertEq(
-    c.copyIn("copy copy_rawout3 from stdin (format binary)", PieceReader(binary.bytes.toArray(), 7))?,
-    long(3)
+    c.copyIn(
+      "copy copy_rawout3 from stdin (format binary)",
+      PieceReader(binary.bytes.toArray(), 7),
+    )?,
+    long(3),
   )
-  assertEq(c.queryValue[string]("select string_agg(name, ',' order by id) from copy_rawout3")?, "n1,n2,n3")
+  assertEq(
+    c.queryValue[string]("select string_agg(name, ',' order by id) from copy_rawout3")?,
+    "n1,n2,n3",
+  )
   Ok(())
 
 @test("rows that have already arrived are gathered into writes of about 64 KiB; one row alone is written at once")
@@ -484,7 +506,10 @@ gatheredWrites() -> Result[unit, PgError]
   val sink = Collected()
   assertEq(c.copyOut("copy copy_gather to stdout", sink)?, long(100000))
   // Some 10 MB, each row its own CopyData message: far fewer writes than rows, none much over 64 KiB.
-  assertEq(sink.bytes.length, c.queryValue[int]("select sum(length(n::text) + 102)::int4 from copy_gather")?)
+  assertEq(
+    sink.bytes.length,
+    c.queryValue[int]("select sum(length(n::text) + 102)::int4 from copy_gather")?,
+  )
   assert(sink.writes < 10000)
   assert(sink.largest < 65536 + 200)
   assertEq(string.fromUtf8Lossy(sink.bytes.toArray().slice(0, 6)), "1\txxxx")
@@ -504,19 +529,23 @@ readerFails() -> Result[unit, PgError]
   val c = copyTable("copy_readfail", "n int") match
     Some(r) -> r?
     None -> return Ok(())
-  val data = (0 ..< 100000).map(i -> s"$i\n").mkString("")
+  val data = (0..<100000).map(i -> s"$i\n").mkString("")
   val r = c.copyIn("copy copy_readfail from stdin", FailingReader(data.bytes.toArray(), 200000))
   assert(r.err is Some(Io(e)) and e.kind == io.Other("the disk went away"))
   assertEq(countOf(c, "copy_readfail")?, long(0))
   assert(not c.isBroken)
   Ok(())
 
-@test("a writer that fails cancels the COPY: no more writes, its error answered, the connection usable")
+@test(
+  "a writer that fails cancels the COPY: no more writes, its error answered, the connection usable"
+)
 sinkFails() -> Result[unit, PgError]
   val c = copyTable("copy_sinkfail", "n int, pad text") match
     Some(r) -> r?
     None -> return Ok(())
-  c.execute("insert into copy_sinkfail select g, repeat('x', 100) from generate_series(1, 200000) g")?
+  c.execute(
+    "insert into copy_sinkfail select g, repeat('x', 100) from generate_series(1, 200000) g"
+  )?
   val sink = FailingWriter(3)
   val r = c.copyOut("copy copy_sinkfail to stdout", sink)
   assert(r.err is Some(Io(e)) and e.kind == io.ConnectionReset)
@@ -541,7 +570,9 @@ sinkFails() -> Result[unit, PgError]
   assertEq(countOf(c, "copy_sinkfail")?, long(200000))
   Ok(())
 
-@test("copyOut to a file: the file holds exactly the COPY's data; a closed file fails the COPY cleanly")
+@test(
+  "copyOut to a file: the file holds exactly the COPY's data; a closed file fails the COPY cleanly"
+)
 toFile() -> Result[unit, PgError]
   val c = copyTable("copy_file", "n int, label text") match
     Some(r) -> r?
@@ -550,10 +581,16 @@ toFile() -> Result[unit, PgError]
   val dir = fs.tempDir("pg-copy-out").mapErr(e -> Io(e))?
   val name = s"${dir.path}/rows.csv"
   val file = fs.create(name).mapErr(e -> Io(e))?
-  assertEq(c.copyOut("copy (select * from copy_file order by n) to stdout (format csv)", file)?, long(50000))
+  assertEq(
+    c.copyOut("copy (select * from copy_file order by n) to stdout (format csv)", file)?,
+    long(50000),
+  )
   file.close().mapErr(e -> Io(e))?
   val text = fs.readText(name).mapErr(e -> Io(e))?
-  assertEq(text.byteLength, c.queryValue[int]("select sum(2 * length(n::text) + 6)::int4 from copy_file")?)
+  assertEq(
+    text.byteLength,
+    c.queryValue[int]("select sum(2 * length(n::text) + 6)::int4 from copy_file")?,
+  )
   assert(text.startsWith("1,row 1\n2,row 2\n") and text.endsWith("50000,row 50000\n"))
   // Read back from the file through copyIn.
   c.simpleQuery("create temp table copy_file2 (like copy_file)")?
@@ -622,7 +659,10 @@ toHttpBody() -> Result[unit, PgError]
     None -> return Ok(())
   c.execute("insert into copy_http select g, 'r' || g from generate_series(1, 20000) g")?
   val expected = Collected()
-  assertEq(c.copyOut("copy (select * from copy_http order by n) to stdout (format csv)", expected)?, long(20000))
+  assertEq(
+    c.copyOut("copy (select * from copy_http order by n) to stdout (format csv)", expected)?,
+    long(20000),
+  )
   val handler: Handler = req ->
     if req.method == "GET" and req.path == "/export" then
       Response.stream(200, "text/csv", w ->
@@ -641,7 +681,9 @@ toHttpBody() -> Result[unit, PgError]
     Err(e) -> fail(s"$e")
   Ok(())
 
-@test("a slow writer slows the COPY: every row arrives, in writes no larger than one gathered chunk")
+@test(
+  "a slow writer slows the COPY: every row arrives, in writes no larger than one gathered chunk"
+)
 slowWriter() -> Result[unit, PgError]
   val c = copyTable("copy_slow", "n int, pad text") match
     Some(r) -> r?
@@ -651,14 +693,15 @@ slowWriter() -> Result[unit, PgError]
   val before = resident()
   assertEq(c.copyOut("copy copy_slow to stdout", sink)?, long(200000))
   // Some 41 MB went through writes of at most 64 KiB and a row; memory grew far less than the data.
-  assertEq(sink.written, long(c.queryValue[int]("select sum(length(n::text) + 202)::int4 from copy_slow")?))
+  assertEq(
+    sink.written,
+    long(c.queryValue[int]("select sum(length(n::text) + 202)::int4 from copy_slow")?),
+  )
   assert(sink.largest < 65536 + 300)
   assert(sink.writes >= int(sink.written / long(65536 + 300)))
   val grew = resident() - before
   assert(grew < long(32 * 1024 * 1024))
-  println(
-    s"a slow writer: ${sink.written / 1048576} MB in ${sink.writes} writes, the largest ${sink.largest} bytes, grew ${grew / 1048576} MB"
-  )
+  println(s"a slow writer: ${sink.written / 1048576} MB in ${sink.writes} writes, the largest ${sink.largest} bytes, grew ${grew / 1048576} MB")
   assert(not c.isBroken)
   Ok(())
 
@@ -669,26 +712,38 @@ notACopy() -> Result[unit, PgError]
     None -> return Ok(())
   assertEq(
     c.copyIn("select 1", PieceReader(Array.empty[byte](), 1)).err,
-    Some(Config("the statement is not a COPY … FROM STDIN"))
+    Some(Config("the statement is not a COPY … FROM STDIN")),
   )
   assertEq(
     c.copyIn("copy copy_wrong to stdout", PieceReader(Array.empty[byte](), 1)).err,
-    Some(Config("the statement is not a COPY … FROM STDIN"))
+    Some(Config("the statement is not a COPY … FROM STDIN")),
   )
   // A query's rows are not COPY data: nothing is written.
   val unwritten = Collected()
-  assertEq(c.copyOut("select 1", unwritten).err, Some(Config("the statement is not a COPY … TO STDOUT")))
+  assertEq(
+    c.copyOut("select 1", unwritten).err,
+    Some(Config("the statement is not a COPY … TO STDOUT")),
+  )
   assertEq(unwritten.writes, 0)
   // The server's own refusal of the CopyFail sent for a COPY FROM.
-  assertEq(c.copyOut("copy copy_wrong from stdin", Collected()).err.flatMap(e -> e.code), Some("57014"))
+  assertEq(
+    c.copyOut("copy copy_wrong from stdin", Collected()).err.flatMap(e -> e.code),
+    Some("57014"),
+  )
   // simpleQuery answers a COPY FROM the same way, saying what does run one.
   val refused = c.simpleQuery("copy copy_wrong from stdin").err
   assertEq(refused.flatMap(e -> e.code), Some("57014"))
   assert(refused.map(e -> e.message).getOrElse("").contains("copyIn and copyFrom do"))
-  assertEq(c.copyOut("copy nonesuch to stdout", Collected()).err.flatMap(e -> e.code), Some("42P01"))
   assertEq(
-    c.copyIn("copy nonesuch from stdin", PieceReader(Array.empty[byte](), 1)).err.flatMap(e -> e.code),
-    Some("42P01")
+    c.copyOut("copy nonesuch to stdout", Collected()).err.flatMap(e -> e.code),
+    Some("42P01"),
+  )
+  assertEq(
+    c
+      .copyIn("copy nonesuch from stdin", PieceReader(Array.empty[byte](), 1))
+      .err
+      .flatMap(e -> e.code),
+    Some("42P01"),
   )
   assertEq(c.copyTo("select from", _ -> Ok(())).err.flatMap(e -> e.code), Some("42601"))
   assertEq(countOf(c, "copy_wrong")?, long(0))
@@ -704,7 +759,7 @@ constraintPartWay() -> Result[unit, PgError]
   val total = 1000000
   val produced = Atomic(0)
   // Row 50000 repeats row 0; the server finds it long before the source is used up.
-  val rows = (0 ..< total).iterator().map(i ->
+  val rows = (0..<total).iterator().map(i ->
     produced.add(1)
     val row: Vector[ToPg] = [if i == 50000 then 0 else i]
     row)
@@ -716,8 +771,11 @@ constraintPartWay() -> Result[unit, PgError]
   // A bad value in CSV the server reads.
   val csv = "1\n2\nthree\n4\n"
   assertEq(
-    c.copyIn("copy copy_unique from stdin (format csv)", PieceReader(csv.bytes.toArray(), 100)).err.flatMap(e -> e.code),
-    Some("22P02")
+    c
+      .copyIn("copy copy_unique from stdin (format csv)", PieceReader(csv.bytes.toArray(), 100))
+      .err
+      .flatMap(e -> e.code),
+    Some("22P02"),
   )
   assertEq(c.copyFrom("copy_unique", [], [[1], [2]])?, long(2))
   Ok(())
@@ -736,7 +794,9 @@ serverTimeout() -> Result[unit, PgError]
 
 // ---- Transactions ----
 
-@test("in a transaction a COPY commits and rolls back with it, and a failed one fails the transaction")
+@test(
+  "in a transaction a COPY commits and rolls back with it, and a failed one fails the transaction"
+)
 copyInTransaction() -> Result[unit, PgError]
   val c = copyTable("copy_tx", "n int primary key") match
     Some(r) -> r?
@@ -772,7 +832,7 @@ cancelledFrom() -> Result[unit, PgError]
   val rows = Channel[Vector[ToPg]](16)
   scope(s ->
     s.spawn(() ->
-      for i in 0 ..< 70000
+      for i in 0..<70000
         rows.send([i])
       // Then nothing more, until the channel is closed after the COPY has been cancelled.
       ())
@@ -783,14 +843,15 @@ cancelledFrom() -> Result[unit, PgError]
   assertEq(c.copyFrom("copy_cancel", [], [[1]])?, long(1))
   Ok(())
 
-@test(
-  "a cancelled copyIn, its reader blocked, and a cancelled copyTo, its row function slow, leave the connection usable"
-)
+@test("a cancelled copyIn, its reader blocked, and a cancelled copyTo, its row function slow, leave the connection usable")
 cancelledInAndOut() -> Result[unit, PgError]
   val c = copyTable("copy_cancel2", "n int") match
     Some(r) -> r?
     None -> return Ok(())
-  assertEq(withTimeout(millis(300), _ -> c.copyIn("copy copy_cancel2 from stdin", SlowReader())), None)
+  assertEq(
+    withTimeout(millis(300), _ -> c.copyIn("copy copy_cancel2 from stdin", SlowReader())),
+    None,
+  )
   assert(not c.isBroken)
   assertEq(countOf(c, "copy_cancel2")?, long(0))
   c.execute("insert into copy_cancel2 select generate_series(1, 100000)")?
@@ -836,7 +897,7 @@ millionRows() -> Result[unit, PgError]
   val bound: long = 64 * 1024 * 1024
   val before = resident()
   var peak = before
-  val rows = (0 ..< total).iterator().map(i ->
+  val rows = (0..<total).iterator().map(i ->
     if i rem 50000 == 0
       val now = resident()
       if now > peak then peak = now
@@ -860,9 +921,7 @@ millionRows() -> Result[unit, PgError]
   assertEq(n, total)
   assertEq(sum, long(total) * long(total - 1) / 2)
   assert(outPeak - outBefore < bound)
-  println(
-    s"a million rows: grew ${(peak - before) / 1048576} MB copying in, ${(outPeak - outBefore) / 1048576} MB copying out"
-  )
+  println(s"a million rows: grew ${(peak - before) / 1048576} MB copying in, ${(outPeak - outBefore) / 1048576} MB copying out")
   c.simpleQuery("drop table copy_million")?
   Ok(())
 
@@ -874,7 +933,7 @@ producerThread() -> Result[unit, PgError]
   val rows = Channel[Vector[ToPg]](64)
   val n = scope(s ->
     s.spawn(() ->
-      for i in 0 ..< 100000
+      for i in 0..<100000
         rows.send([i, s"row $i"])
       rows.close())
     c.copyFrom("copy_producer", ["n", "label"], rows))?
@@ -887,14 +946,17 @@ concurrentPool() -> Result[unit, PgError]
   val db = testPool(6) match
     Some(r) -> r?
     None -> return Ok(())
-  db.use(c -> c.simpleQuery("drop table if exists copy_pool; create table copy_pool (t int, n int)").map(_ -> ()))?
+  db.use(c ->
+    c
+      .simpleQuery("drop table if exists copy_pool; create table copy_pool (t int, n int)")
+      .map(_ -> ()))?
   val threads = 24
   val each = 5000
   val results = scope(s ->
-    val handles = (0 ..< threads).map(t ->
+    val handles = (0..<threads).map(t ->
       s.spawn(() ->
         db.use(c ->
-          val rows = (0 ..< each).iterator().map(i ->
+          val rows = (0..<each).iterator().map(i ->
             val row: Vector[ToPg] = [t, i]
             row)
           val copiedIn = c.copyFrom("copy_pool", [], rows)?
@@ -903,7 +965,10 @@ concurrentPool() -> Result[unit, PgError]
             out += 1
             Ok(()))?
           val raw = Collected()
-          val rawRows = c.copyOut(s"copy (select n from copy_pool where t = $t order by n) to stdout", raw)?
+          val rawRows = c.copyOut(
+            s"copy (select n from copy_pool where t = $t order by n) to stdout",
+            raw,
+          )?
           // Each thread's writer saw its own rows only, in order.
           val lines = raw.text.split("\n")
           val own = rawRows == long(each) and lines(0) == "0" and lines(each - 1) == s"${each - 1}"
@@ -923,11 +988,18 @@ bouncerCopy() -> Result[unit, PgError]
   val c = testUrl("sslmode=disable&pgbouncer=true").map(u -> pg.connect(u)) match
     Some(r) -> r?
     None -> return Ok(())
-  c.simpleQuery("drop table if exists copy_bouncer; create table copy_bouncer (n int, t text, n2 numeric)")?
-  val rows: Vector[Vector[ToPg]] = (0 ..< 1000).map(i -> ([i, s"t$i", BigDecimal(i)]: Vector[ToPg])).toVector
+  c.simpleQuery(
+    "drop table if exists copy_bouncer; create table copy_bouncer (n int, t text, n2 numeric)"
+  )?
+  val rows: Vector[Vector[ToPg]] = (0..<1000)
+    .map(i -> ([i, s"t$i", BigDecimal(i)]: Vector[ToPg]))
+    .toVector
   assertEq(c.copyFrom("copy_bouncer", [], rows)?, long(1000))
   assertEq(copied(c, "select * from copy_bouncer")?.length, 1000)
-  assertEq(c.copyIn("copy copy_bouncer (n) from stdin", PieceReader("7\n8\n".bytes.toArray(), 10))?, long(2))
+  assertEq(
+    c.copyIn("copy copy_bouncer (n) from stdin", PieceReader("7\n8\n".bytes.toArray(), 10))?,
+    long(2),
+  )
   val sink = Collected()
   assertEq(c.copyOut("copy copy_bouncer to stdout", sink)?, long(1002))
   assert(sink.text.startsWith("0\tt0\t0\n") and sink.text.endsWith("8\t\\N\t\\N\n"))
@@ -949,7 +1021,10 @@ tracedCopy() -> Result[unit, PgError]
   val before = items(r.queryStarts).length
   val prepared = items(r.prepareStarts).length
   assertEq(c.copyFrom("copy_traced", ["n"], [[1], [2], [3]])?, long(3))
-  assertEq(c.copyIn("copy copy_traced from stdin", PieceReader("4\n".bytes.toArray(), 10))?, long(1))
+  assertEq(
+    c.copyIn("copy copy_traced from stdin", PieceReader("4\n".bytes.toArray(), 10))?,
+    long(1),
+  )
   assertEq(c.copyOut("copy copy_traced to stdout", Collected())?, long(4))
   assertEq(copied(c, "select n from copy_traced")?.length, 4)
   assert(c.copyFrom("copy_traced", [], [[1]]).isErr)
@@ -961,8 +1036,8 @@ tracedCopy() -> Result[unit, PgError]
       "copy copy_traced from stdin",
       "copy copy_traced to stdout",
       "COPY (select n from copy_traced) TO STDOUT",
-      "COPY \"copy_traced\" FROM STDIN"
-    ]
+      "COPY \"copy_traced\" FROM STDIN",
+    ],
   )
   val ends = items(r.queryEnds).drop(before).map(e -> e.1)
   assertEq(
@@ -972,13 +1047,16 @@ tracedCopy() -> Result[unit, PgError]
       (long(1), "COPY 1", None, false),
       (long(4), "COPY 4", None, false),
       (long(4), "COPY 4", None, false),
-      (long(0), "", Some("23505"), false)
-    ]
+      (long(0), "", Some("23505"), false),
+    ],
   )
   // Asking the server for the table's columns prepares nothing of the program's.
   assertEq(items(r.prepareStarts).length, prepared)
   // A cancelled COPY's end says so.
-  assertEq(withTimeout(millis(300), _ -> c.copyIn("copy copy_traced from stdin", SlowReader())), None)
+  assertEq(
+    withTimeout(millis(300), _ -> c.copyIn("copy copy_traced from stdin", SlowReader())),
+    None,
+  )
   val last = items(r.queryEnds).last.1
   assert(last.cancelled and last.sql == "copy copy_traced from stdin")
   Ok(())

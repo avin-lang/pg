@@ -48,7 +48,7 @@ noThreadBlocked() -> Result[unit, PgError]
         val waiting = db.stats().waiting
         _ = peakWaiting.update(p -> if waiting > p then waiting else p)
       ())
-    val started = (0 ..< threads).map(i -> s.spawn(() ->
+    val started = (0..<threads).map(i -> s.spawn(() ->
       val r = db.use(c -> c.queryValue[int]("select $1::int4 + 1", i))
       _ = done.add(1)
       r == Ok(i + 1)))
@@ -63,9 +63,7 @@ noThreadBlocked() -> Result[unit, PgError]
   assert(peakWaiting.load() > 100)
   // The side thread ticked at least a third of the times it could have, and never went a second
   // without a turn.
-  println(
-    s"$threads requests in $elapsedMs ms; ${ticks.load()} ticks; longest gap ${longestGap.load() / 1000} ms; peak waiting ${peakWaiting.load()}"
-  )
+  println(s"$threads requests in $elapsedMs ms; ${ticks.load()} ticks; longest gap ${longestGap.load() / 1000} ms; peak waiting ${peakWaiting.load()}")
   assert(long(ticks.load()) * 5 * 3 >= elapsedMs)
   assert(longestGap.load() < 1000000)
   db.close()
@@ -79,7 +77,7 @@ noThreadBlocked() -> Result[unit, PgError]
         sleep(millis(5))
         _ = tick.add(1)
       ())
-    for i in 0 ..< 50
+    for i in 0..<50
       s.spawn(() ->
         pg.connect(url) match
           Ok(c) ->
@@ -98,11 +96,12 @@ boundedQueue() -> Result[unit, PgError]
   val db = PgPool.open(url, maxSize = 2, maxWaiting = Some(3))?
   val release = Channel[unit]()
   val outcomes = scope(s ->
-    val holders = (0 ..< 2).map(_ -> s.spawn(() -> db.use(c ->
+    val holders = (0..<2).map(_ -> s.spawn(() -> db.use(c ->
       _ = release.receive()
       c.queryValue[int]("select 1"))))
     assert(eventually(seconds(10), () -> db.stats().inUse == 2))
-    val waiters = (0 ..< 3).map(i -> s.spawn(() -> db.use(c -> c.queryValue[int]("select $1::int4", i))))
+    val waiters = (0..<3).map(i ->
+      s.spawn(() -> db.use(c -> c.queryValue[int]("select $1::int4", i))))
     assert(eventually(seconds(10), () -> db.stats().waiting == 3))
     // The fourth caller, timed or not, fails at once.
     val began = monotonic()
@@ -128,7 +127,7 @@ boundedQueue() -> Result[unit, PgError]
         if busy.stats().waiting > 10 then _ = overBound.add(1)
         sleep(millis(1))
       ())
-    val started = (0 ..< 200).map(i -> s.spawn(() ->
+    val started = (0..<200).map(i -> s.spawn(() ->
       val r = busy.use(c -> c.queryValue[int]("select $1::int4 from pg_sleep(0.01)", i))
       _ = finished.add(1)
       r match
@@ -197,7 +196,7 @@ lifetimeAndWarm() -> Result[unit, PgError]
     minIdle = 3,
     maxLifetime = Some(millis(200)),
     jitter = Some(millis(200)),
-    healthCheck = Some(millis(50))
+    healthCheck = Some(millis(50)),
   )?
   assert(eventually(seconds(10), () -> warm.stats().idle == 3))
   assert(eventually(seconds(10), () -> warm.stats().destroyed >= 3))
@@ -218,15 +217,15 @@ idleRetired() -> Result[unit, PgError]
     maxSize = 4,
     minIdle = 1,
     idleTimeout = Some(millis(200)),
-    healthCheck = Some(millis(50))
+    healthCheck = Some(millis(50)),
   )?
   val release = Channel[unit]()
   scope(s ->
-    val held = (0 ..< 4).map(_ -> s.spawn(() -> db.use(c ->
+    val held = (0..<4).map(_ -> s.spawn(() -> db.use(c ->
       _ = release.receive()
       Ok(c.backendPid))))
     assert(eventually(seconds(10), () -> db.stats().inUse == 4))
-    for _ in 0 ..< 4 do release.send(())
+    for _ in 0..<4 do release.send(())
     for t in held do assert(t.join().isOk))
   assertEq(db.stats().total, 4)
   assert(eventually(seconds(10), () -> db.stats().total == 1))
@@ -263,15 +262,22 @@ pingedWhenIdle() -> Result[unit, PgError]
 // The messages a server sends to start a session, for the silent server below.
 private frame(kind: char, body: Vector[byte]) -> Vector[byte]
   val n = body.length + 4
-  [byte(int(kind)), byte((n >> 24) & 0xff), byte((n >> 16) & 0xff), byte((n >> 8) & 0xff), byte(n & 0xff)] ++ body
+  [
+    byte(int(kind)),
+    byte((n >> 24) & 0xff),
+    byte((n >> 16) & 0xff),
+    byte((n >> 8) & 0xff),
+    byte(n & 0xff),
+  ] ++ body
 
-private val sessionStart = frame('R', [byte(0), byte(0), byte(0), byte(0)]) ++ frame('Z', [byte(int('I'))])
+private val sessionStart = frame('R', [byte(0), byte(0), byte(0), byte(0)])
+  ++ frame('Z', [byte(int('I'))])
 
 // A server that starts each of the `expected` sessions it is asked for and then never answers
 // anything, counting the sessions on `sessions`; each ends when its client hangs up.
 private silentServer(listener: TcpListener, expected: int, sessions: Atomic[int])
   scope(s ->
-    for _ in 0 ..< expected
+    for _ in 0..<expected
       val conn = listener.accept() match
         Ok(c) -> c
         Err(_) -> break
@@ -292,7 +298,8 @@ pingTimesOut() -> Result[unit, PgError]
   val listener = TcpListener.bind("127.0.0.1", 0).mapErr(e -> pg.Io(e))?
   val port = listener.port()
   val sessions = Atomic(0)
-  val config = PgConfig(host = "127.0.0.1", port = port, user = "fake", sslMode = pg.SslMode.Disable)
+  val config =
+    PgConfig(host = "127.0.0.1", port = port, user = "fake", sslMode = pg.SslMode.Disable)
   scope(s ->
     s.spawn(() -> silentServer(listener, 2, sessions))
     val db = PgPool.of(
@@ -300,7 +307,7 @@ pingTimesOut() -> Result[unit, PgError]
       maxSize = 1,
       pingAfter = Some(Duration(0)),
       pingTimeout = millis(100),
-      healthCheck = None
+      healthCheck = None,
     )
     // A fresh connection is never pinged: its body runs at once.
     assertEq(db.use(c -> Ok(c.backendPid)), Ok(0))

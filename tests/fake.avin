@@ -27,13 +27,16 @@ int32(n: int) -> Vector[byte] = [
   byte((n >> 24) & 0xff),
   byte((n >> 16) & 0xff),
   byte((n >> 8) & 0xff),
-  byte(n & 0xff)
+  byte(n & 0xff),
 ]
 
 cstr(s: string) -> Vector[byte] = s.bytes :+ byte(0)
 
 // A message of type `kind` with `body`.
-msg(kind: char, body: Vector[byte]) -> Vector[byte] = [byte(int(kind))] ++ int32(body.length + 4) ++ body
+msg(
+    kind: char,
+    body: Vector[byte],
+) -> Vector[byte] = [byte(int(kind))] ++ int32(body.length + 4) ++ body
 
 private val authOk = msg('R', int32(0))
 private val keyData = msg('K', int32(42) ++ int32(7))
@@ -51,7 +54,9 @@ private readExactly(s: TcpStream, n: int) -> Option[Vector[byte]]
     got = got ++ chunk.toVector
   Some(got)
 
-private lengthOf(b: Vector[byte]) -> int = (int(b(0)) << 24) | (int(b(1)) << 16) | (int(b(2)) << 8) | int(b(3))
+private lengthOf(
+    b: Vector[byte]
+) -> int = (int(b(0)) << 24) | (int(b(1)) << 16) | (int(b(2)) << 8) | int(b(3))
 
 // Runs `steps` against the one client that connects, then waits for the client to hang up.
 private serve(listener: TcpListener, steps: Vector[Step])
@@ -103,7 +108,7 @@ config(port: int, sslMode: SslMode = SslMode.Disable) -> PgConfig =
     user = "fake",
     password = Some("secret"),
     sslMode = sslMode,
-    connectTimeout = Some(millis(5000))
+    connectTimeout = Some(millis(5000)),
   )
 
 // Connects to a server following `steps` and answers what `connect` answered, or, for a connection
@@ -111,7 +116,7 @@ config(port: int, sslMode: SslMode = SslMode.Disable) -> PgConfig =
 private connectTo(
     steps: Vector[Step],
     sslMode: SslMode = SslMode.Disable,
-    use: (Connection) -> Result[unit, PgError] = _ -> Ok(())
+    use: (Connection) -> Result[unit, PgError] = _ -> Ok(()),
 ) -> Result[unit, PgError] =
   withServer(steps, port -> pg.connect(config(port, sslMode)).flatMap(c ->
     val r = use(c)
@@ -140,7 +145,7 @@ startup() -> Result[unit, PgError]
 scriptedQuery() -> Result[unit, PgError]
   val answer = msg(
     'N',
-    cstr("SNOTICE") ++ cstr("C00000") ++ cstr("Mhi") ++ [byte(0)]
+    cstr("SNOTICE") ++ cstr("C00000") ++ cstr("Mhi") ++ [byte(0)],
   ) ++ msg('C', cstr("DO")) ++ msg('I', []) ++
     msg('S', cstr("TimeZone") ++ cstr("Europe/Paris")) ++ msg('C', cstr("SELECT 0")) ++ ready
   connectTo([ReadUntyped, Send(started), ReadTyped, Send(answer)], use = c ->
@@ -173,7 +178,7 @@ badServerFirst() -> Result[unit, PgError]
   val wrongNonce = msg('R', int32(11) ++ "r=someoneelse,s=c2FsdA==,i=4096".bytes)
   assertEq(
     authError(connectTo([ReadUntyped, Send(offer), ReadTyped, Send(wrongNonce)])),
-    "the server's SCRAM nonce does not extend this client's"
+    "the server's SCRAM nonce does not extend this client's",
   )
   Ok(())
 
@@ -181,32 +186,46 @@ badServerFirst() -> Result[unit, PgError]
 saslOutOfOrder() -> Result[unit, PgError]
   assertEq(
     protocolError(connectTo([ReadUntyped, Send(msg('R', int32(11) ++ "r=x".bytes))])),
-    "SASLContinue before SASL began"
+    "SASLContinue before SASL began",
   )
   assertEq(
     protocolError(connectTo([ReadUntyped, Send(msg('R', int32(12) ++ "v=x".bytes))])),
-    "SASLFinal before SASL began"
+    "SASLFinal before SASL began",
   )
   Ok(())
 
-@test("a message startup does not allow, and a message with an impossible length, break the protocol")
+@test(
+  "a message startup does not allow, and a message with an impossible length, break the protocol"
+)
 badStartupMessages() -> Result[unit, PgError]
-  assertEq(protocolError(connectTo([ReadUntyped, Send(msg('D', int32(0)))])), "unexpected message `D` during startup")
+  assertEq(
+    protocolError(connectTo([ReadUntyped, Send(msg('D', int32(0)))])),
+    "unexpected message `D` during startup",
+  )
   val tooShort = [byte(int('R')), byte(0), byte(0), byte(0), byte(2)]
-  assertEq(protocolError(connectTo([ReadUntyped, Send(tooShort)])), "a message of type `R` has length 2")
+  assertEq(
+    protocolError(connectTo([ReadUntyped, Send(tooShort)])),
+    "a message of type `R` has length 2",
+  )
   Ok(())
 
 @test("an ErrorResponse during startup is the server's error, its fields read")
 startupError() -> Result[unit, PgError]
   val refusal = msg(
     'E',
-    cstr("SFATAL") ++ cstr("VFATAL") ++ cstr("C28000") ++ cstr(
-      "Mno entry for fake"
-    ) ++ cstr("Htry another") ++ [byte(0)]
+    cstr("SFATAL")
+      ++ cstr("VFATAL")
+      ++ cstr("C28000")
+      ++ cstr("Mno entry for fake")
+      ++ cstr("Htry another")
+      ++ [byte(0)],
   )
   connectTo([ReadUntyped, Send(refusal)]) match
     Err(Server(d)) ->
-      assertEq((d.severity, d.code, d.message, d.hint), ("FATAL", "28000", "no entry for fake", Some("try another")))
+      assertEq(
+        (d.severity, d.code, d.message, d.hint),
+        ("FATAL", "28000", "no entry for fake", Some("try another")),
+      )
     _ -> assert(false, "not a Server error")
   Ok(())
 
@@ -214,9 +233,10 @@ startupError() -> Result[unit, PgError]
 hangUp() -> Result[unit, PgError]
   assert(isIo(withServer([ReadUntyped, HangUp], port -> pg.connect(config(port)))))
   // Part of a message, then nothing.
-  assert(
-    isIo(withServer([ReadUntyped, Send([byte(int('R')), byte(0), byte(0)]), HangUp], port -> pg.connect(config(port))))
-  )
+  assert(isIo(withServer(
+    [ReadUntyped, Send([byte(int('R')), byte(0), byte(0)]), HangUp],
+    port -> pg.connect(config(port)),
+  )))
   // A query's answer cut off: the connection is broken.
   connectTo([ReadUntyped, Send(started), ReadTyped, Send(msg('C', cstr("SELECT 0"))), HangUp], use = c ->
     assert(c.simpleQuery("select").isErr)
@@ -236,14 +256,20 @@ badQueryAnswers() -> Result[unit, PgError]
     Ok(()))?
   // A message no query is answered with.
   connectTo([ReadUntyped, Send(started), ReadTyped, Send(msg('W', []) ++ ready)], use = c ->
-    assertEq(c.simpleQuery("select 1").err, Some(Protocol("unexpected message `W` answering a query")))
+    assertEq(
+      c.simpleQuery("select 1").err,
+      Some(Protocol("unexpected message `W` answering a query")),
+    )
     assert(c.isBroken)
     assertEq(c.simpleQuery("select 1").err, Some(pg.Closed))
     Ok(()))
 
 @test("the TLS request refused: Require fails with TlsRefused, Prefer goes on in plain TCP")
 tlsRefused() -> Result[unit, PgError]
-  assertEq(connectTo([ReadUntyped, Send(["N".bytes(0)])], sslMode = SslMode.Require), Err(TlsRefused))
+  assertEq(
+    connectTo([ReadUntyped, Send(["N".bytes(0)])], sslMode = SslMode.Require),
+    Err(TlsRefused),
+  )
   connectTo([ReadUntyped, Send(["N".bytes(0)]), ReadUntyped, Send(started)], sslMode = SslMode.Prefer, use = c ->
     assert(not c.isTls)
     assertEq(c.backendPid, 42)
@@ -253,6 +279,6 @@ tlsRefused() -> Result[unit, PgError]
 tlsGarbled() -> Result[unit, PgError]
   assertEq(
     protocolError(connectTo([ReadUntyped, Send(["E".bytes(0)])], sslMode = SslMode.Require)),
-    "the server answered the TLS request with `E`"
+    "the server answered the TLS request with `E`",
   )
   Ok(())

@@ -50,7 +50,7 @@ readmeListenerActor() -> Result[unit, PgError]
   val orders = spawn(ReadmeOrders(done))
   val feed = Listener.toActor(config, ["orders"], orders, (e, ack) -> Pg(e, ack))?
   val db = pg.connect(config)?
-  for i in 0 ..< 3
+  for i in 0..<3
     db.execute("select pg_notify('orders', $1)", s"order $i")?
   assertEq(done.future.await(seconds(10)), Some(3))
   feed.close()
@@ -63,9 +63,9 @@ readmeWaitForNotification() -> Result[unit, PgError]
     None -> return Ok(())
   val config = PgConfig.parse(url)?
   val lines = Mutex(Buffer[string]())
-  val c = pg.connect(
-    config with {notifications = Some(n -> lines.with(b -> b.addOne(s"during a query: ${n.payload}")))}
-  )?
+  val c = pg.connect(config with {
+    notifications = Some(n -> lines.with(b -> b.addOne(s"during a query: ${n.payload}"))),
+  })?
   c.simpleQuery("listen jobs")?
   val sender = pg.connect(config)?
   sender.execute("select pg_notify('jobs', '1')")?

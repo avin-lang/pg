@@ -76,11 +76,11 @@ private cacheKey(sql: string, oids: Vector[int]) -> string = oids.mkString(",") 
 // the sockets' buffers is written by a thread of its own while the thread that sent it reads the
 // answers.
 class Connection(
-  private val input: StreamReader,
-  private val output: StreamWriter,
-  private val config: PgConfig,
-  // Whether the connection is encrypted.
-  val isTls: bool
+    private val input: StreamReader,
+    private val output: StreamWriter,
+    private val config: PgConfig,
+    // Whether the connection is encrypted.
+    val isTls: bool,
 ): Readiness
   private var reader = MessageReader(input)
   private var pid = 0
@@ -183,7 +183,9 @@ class Connection(
       m.kind match
         'A' -> return Ok(Some(notificationOf(m)))
         'E' -> return broke(Server(diagnosticOf(m)))
-        _ -> if not asynchronous(m) then return broke(Protocol(s"unexpected message `${m.kind}` while idle"))
+        _ ->
+          if not asynchronous(m)
+            return broke(Protocol(s"unexpected message `${m.kind}` while idle"))
     Ok(None)
 
   // Whether a read would answer without waiting: a message is buffered or bytes have arrived, or the
@@ -196,7 +198,8 @@ class Connection(
   // ---- Running statements ----
 
   // The rows `sql` returns, its parameters `$1`, `$2`… bound to `params`.
-  query(sql: string, params: ToPg*) -> Result[Vector[Row], PgError] = run(sql, params.map(paramOf)).map(r -> r.rows)
+  query(sql: string, params: ToPg*) -> Result[Vector[Row], PgError] =
+    run(sql, params.map(paramOf)).map(r -> r.rows)
 
   // The rows a prepared statement returns.
   query(statement: Statement, params: ToPg*) -> Result[Vector[Row], PgError] =
@@ -218,7 +221,7 @@ class Connection(
   // is a `Column` error.
   queryValue[T: FromPg](
       sql: string,
-      params: ToPg*
+      params: ToPg*,
   ) -> Result[T, PgError] = run(sql, params.map(paramOf))?.rows.headOption match
     Some(row) -> row.get[T](0)
     None -> Err(BadColumn("#0", "the statement returned no rows"))
@@ -226,7 +229,7 @@ class Connection(
   // Runs `sql` and answers how many rows it touched, as its command tag counts them.
   execute(
       sql: string,
-      params: ToPg*
+      params: ToPg*,
   ) -> Result[long, PgError] = run(sql, params.map(paramOf)).map(r -> affectedBy(r.tag))
 
   // Runs a prepared statement and answers how many rows it touched.
@@ -273,7 +276,9 @@ class Connection(
           rows = Buffer[Row]()
           columns = []
         'I' -> ()
-        'G' -> send(Out().begin('f').cstring("simpleQuery does not send COPY data; copyIn and copyFrom do").close())?
+        'G' -> send(Out().begin('f').cstring(
+          "simpleQuery does not send COPY data; copyIn and copyFrom do"
+        ).close())?
         'H' | 'd' | 'c' -> ()
         _ -> return Err(Protocol(s"unexpected message `${m.kind}` answering a query"))
       Ok(()))?
@@ -354,9 +359,10 @@ class Connection(
       val failure = reader.next() match
         Ok(m) ->
           if asynchronous(m) then continue
-          if m.kind == 'E' then Server(diagnosticOf(m)) else Protocol(
-            s"unexpected message `${m.kind}` between requests"
-          )
+          if m.kind == 'E'
+            Server(diagnosticOf(m))
+          else
+            Protocol(s"unexpected message `${m.kind}` between requests")
         Err(e) -> e
       broken = true
       ended = Some(failure)
@@ -390,7 +396,10 @@ class Connection(
   //
   // The configuration's `batchTracer` is told the batch starts, then each statement's outcome in
   // order once the batch has been read, then its end.
-  sendBatch(batch: Batch, mode: BatchMode = Atomic) -> Result[BatchResults, PgError] = config.batchTracer match
+  sendBatch(
+      batch: Batch,
+      mode: BatchMode = Atomic,
+  ) -> Result[BatchResults, PgError] = config.batchTracer match
     None -> runBatch(batch, mode)
     Some(t) -> tracedBatch(t, batch, pid, () -> runBatch(batch, mode))
 
@@ -401,13 +410,17 @@ class Connection(
     val (results, stale) = pipelined(batch.items, mode)?
     // A cached statement the server no longer accepts failed a batch that kept nothing, so the batch
     // is run again, the statement prepared afresh.
-    if stale and mode == Atomic and wasIdle and status == 'I' then return pipelined(batch.items, mode).map(r -> r.0)
+    if stale and mode == Atomic and wasIdle and status == 'I'
+      return pipelined(batch.items, mode).map(r -> r.0)
     Ok(results)
 
   // Prepares the statements `items` need that are not prepared, then runs the items; answers their
   // results, and whether a cached statement among them was refused as stale, and so dropped from the
   // cache.
-  private pipelined(items: Vector[BatchItem], mode: BatchMode) -> Result[(BatchResults, bool), PgError]
+  private pipelined(
+      items: Vector[BatchItem],
+      mode: BatchMode,
+  ) -> Result[(BatchResults, bool), PgError]
     awaiting = true
     owed = 0
     defer
@@ -447,7 +460,7 @@ class Connection(
     val out = Out()
     val ends = Buffer[int]()
     var refused = false
-    for i in 0 ..< items.length
+    for i in 0..<items.length
       results.addOne(Err(Skipped))
       if not refused
         val statement = statements(planOf(i))
@@ -531,7 +544,7 @@ class Connection(
       else
         queried()?
       Ok(true))?
-    for j in 0 ..< fresh.length
+    for j in 0..<fresh.length
       val key = plans(fresh(j)).key
       statements(fresh(j)) match
         Some(s) ->
@@ -565,14 +578,15 @@ class Connection(
       out: Out,
       ends: Vector[int],
       synced: bool,
-      answer: (int) -> Result[bool, PgError]
+      answer: (int) -> Result[bool, PgError],
   ) -> Result[unit, PgError]
     if not synced then out.begin('S').close()
     val syncs = if synced then ends.length else 1
     owed += syncs
-    if out.length <= InlineLimit then send(out)? else sending = Some(
-      BatchSender.start(output, out, ends, synced, syncs)
-    )
+    if out.length <= InlineLimit
+      send(out)?
+    else
+      sending = Some(BatchSender.start(output, out, ends, synced, syncs))
     var done = 0
     while done < ends.length
       val going = answer(done) match
@@ -635,7 +649,10 @@ class Connection(
   // Reads the answer to a Bind and Execute of `statement`, or, where it is `None`, to a Parse, Bind,
   // Describe and Execute of an unprepared one: its rows and command tag, or the server's error; and,
   // where `synced`, the ReadyForQuery after it.
-  private executed(statement: Option[Statement], synced: bool) -> Result[Result[QueryResult, PgError], PgError]
+  private executed(
+      statement: Option[Statement],
+      synced: bool,
+  ) -> Result[Result[QueryResult, PgError], PgError]
     val rows = Buffer[Row]()
     var columns = statement.map(s -> s.columns).getOrElse([])
     var answer: Option[Result[QueryResult, PgError]] = None
@@ -661,7 +678,8 @@ class Connection(
   // Reads the ReadyForQuery that ends the answer just read.
   private settleOne() -> Result[unit, PgError]
     val m = receive()?
-    if m.kind != 'Z' then return broke(Protocol(s"unexpected message `${m.kind}` before ReadyForQuery"))
+    if m.kind != 'Z'
+      return broke(Protocol(s"unexpected message `${m.kind}` before ReadyForQuery"))
     ready(m)
     Ok(())
 
@@ -680,13 +698,19 @@ class Connection(
 
   // Runs `sql` through the statement cache, retrying once a statement the server no longer accepts
   // (its table changed under it) where no transaction would be lost.
-  private run(sql: string, params: Vector[Typed]) -> Result[QueryResult, PgError] = config.queryTracer match
+  private run(
+      sql: string,
+      params: Vector[Typed],
+  ) -> Result[QueryResult, PgError] = config.queryTracer match
     None -> runCached(sql, params)
     Some(t) -> tracedQuery(t, sql, params, config.traceParameters, pid, () -> runCached(sql, params), r ->
       (rowsOf(r), r.tag))
 
   // `runPrepared`, traced as a query.
-  private runStatement(statement: Statement, params: Vector[Typed]) -> Result[QueryResult, PgError] =
+  private runStatement(
+      statement: Statement,
+      params: Vector[Typed],
+  ) -> Result[QueryResult, PgError] =
     config.queryTracer match
       None -> runPrepared(statement, params)
       Some(t) ->
@@ -882,7 +906,10 @@ class Connection(
   // `handle` with whether an error has already come. The first error is the answer; a protocol
   // error from `handle` breaks the connection. Where the thread is cancelled while it waits, the
   // server is asked to cancel and the answer is read to its end.
-  private exchange(out: Out, handle: (Message, bool) -> Result[unit, PgError]) -> Result[unit, PgError]
+  private exchange(
+      out: Out,
+      handle: (Message, bool) -> Result[unit, PgError],
+  ) -> Result[unit, PgError]
     awaiting = true
     owed = 1
     defer
@@ -955,7 +982,9 @@ class Connection(
     TcpStream.connect(config.host, config.port) match
       Ok(side) ->
         _ = side.setTimeout(DrainLimit)
-        _ = side.write(Out().beginUntyped().int32(CancelRequestCode).int32(pid).int32(secret).close().toArray())
+        _ = side.write(
+          Out().beginUntyped().int32(CancelRequestCode).int32(pid).int32(secret).close().toArray()
+        )
         // The server closes the side connection once it has the request.
         _ = side.read(1)
         _ = side.close()
@@ -993,19 +1022,22 @@ class Connection(
               send(Out().begin('p').cstring(password()?).close())?
             5 ->
               auth = Md5
-              send(Out().begin('p').cstring(md5Answer(config.user, password()?, r.bytes(4))).close())?
+              send(
+                Out().begin('p').cstring(md5Answer(config.user, password()?, r.bytes(4))).close()
+              )?
             10 ->
               auth = ScramSha256
               val mechanisms = Buffer[string]()
               while r.remaining > 1
                 mechanisms.addOne(r.cstring())
-              if not mechanisms.contains("SCRAM-SHA-256") then return Err(
-                Auth(s"the server offers ${mechanisms.mkString(", ")}, and this client speaks SCRAM-SHA-256")
-              )
+              if not mechanisms.contains("SCRAM-SHA-256")
+                return Err(Auth(s"the server offers ${mechanisms.mkString(", ")}, and this client speaks SCRAM-SHA-256"))
               val s = Scram(password()?)
               scram = Some(s)
               val first = s.first.bytes
-              send(Out().begin('p').cstring("SCRAM-SHA-256").int32(first.length).raw(first).close())?
+              send(
+                Out().begin('p').cstring("SCRAM-SHA-256").int32(first.length).raw(first).close()
+              )?
             11 ->
               val s = scram.okOr(Protocol("SASLContinue before SASL began"))?
               val answer = s.final(string.fromUtf8Lossy(r.bytes(r.remaining)))?
@@ -1014,9 +1046,9 @@ class Connection(
               val s = scram.okOr(Protocol("SASLFinal before SASL began"))?
               s.verify(string.fromUtf8Lossy(r.bytes(r.remaining)))?
               proven = true
-            code -> return Err(
-              Auth(s"the server asks for authentication method $code, which this client does not speak")
-            )
+            code -> return Err(Auth(
+              s"the server asks for authentication method $code, which this client does not speak"
+            ))
         'K' ->
           val r = In(m.body)
           pid = r.int32()
@@ -1028,9 +1060,8 @@ class Connection(
         _ -> return Err(Protocol(s"unexpected message `${m.kind}` during startup"))
     Ok(())
 
-  private password() -> Result[string, PgError] = config.password.okOr(
-    Auth("the server asks for a password and none was given")
-  )
+  private password() -> Result[string, PgError] =
+    config.password.okOr(Auth("the server asks for a password and none was given"))
 
 // ---- Messages ----
 
@@ -1056,7 +1087,8 @@ private describe(m: Message) -> Result[Vector[(Column, int)], PgError]
 private rowOf(columns: Vector[Column], m: Message, binary: (Column) -> bool) -> Result[Row, PgError]
   val r = In(m.body)
   val n = r.int16()
-  if n != columns.length then return Err(Protocol(s"a row of $n values for ${columns.length} columns"))
+  if n != columns.length
+    return Err(Protocol(s"a row of $n values for ${columns.length} columns"))
   val values = Buffer[PgValue]()
   var i = 0
   while i < n
@@ -1068,30 +1100,36 @@ private rowOf(columns: Vector[Column], m: Message, binary: (Column) -> bool) -> 
       if r.failed then return Err(Protocol("a DataRow cut short"))
       val c = columns(i)
       if binary(c)
-        values.addOne(decodeBinary(c.typeOid, bytes).mapErr(e -> Protocol(s"column `${c.name}`: $e"))?)
+        values.addOne(decodeBinary(c.typeOid, bytes).mapErr(e ->
+          Protocol(s"column `${c.name}`: $e"))?)
       else
         values.addOne(decodeText(c.typeOid, string.fromUtf8Lossy(bytes)))
     i += 1
   Ok(Row(columns, values.toVector))
 
-private binaryRow(columns: Vector[Column], m: Message) -> Result[Row, PgError] = rowOf(
-  columns,
-  m,
-  c -> binaryType(c.typeOid)
-)
+private binaryRow(columns: Vector[Column], m: Message) -> Result[Row, PgError] =
+  rowOf(columns, m, c -> binaryType(c.typeOid))
 
-private textRow(columns: Vector[Column], m: Message) -> Result[Row, PgError] = rowOf(columns, m, _ -> false)
+private textRow(columns: Vector[Column], m: Message) -> Result[Row, PgError] =
+  rowOf(columns, m, _ -> false)
 
 // Writes to `out` a Bind of `params` to `statement`, in the unnamed portal, and an Execute of all its
 // rows. A parameter that cannot be sent as its type, or a count of them the statement does not take,
 // is a `Config` error, and nothing is written.
-private bindAndExecute(out: Out, statement: Statement, params: Vector[Typed]) -> Result[unit, PgError]
+private bindAndExecute(
+    out: Out,
+    statement: Statement,
+    params: Vector[Typed],
+) -> Result[unit, PgError]
   if params.length != statement.paramOids.length
-    return Err(Config(s"the statement has ${statement.paramOids.length} parameters and ${params.length} were given"))
+    return Err(Config(
+      s"the statement has ${statement.paramOids.length} parameters and ${params.length} were given"
+    ))
   val encoded = Buffer[(bool, Option[Vector[byte]])]()
   var i = 0
   while i < params.length
-    encoded.addOne(encodeFor(statement.paramOids(i), params(i).value).mapErr(e -> Config(s"parameter $$${i + 1}: $e"))?)
+    encoded.addOne(encodeFor(statement.paramOids(i), params(i).value).mapErr(e ->
+      Config(s"parameter $$${i + 1}: $e"))?)
     i += 1
   out.begin('B').cstring("").cstring(statement.name)
   out.int16(encoded.length)
@@ -1117,7 +1155,8 @@ private parseAndExecute(out: Out, plan: Plan, params: Vector[Typed]) -> Result[u
   var i = 0
   while i < params.length
     val v = params(i).value
-    texts.addOne(if v == PgNull then None else Some(textOf(v).mapErr(e -> Config(s"parameter $$${i + 1}: $e"))?.bytes))
+    texts.addOne(if v == PgNull then None
+      else Some(textOf(v).mapErr(e -> Config(s"parameter $$${i + 1}: $e"))?.bytes))
     i += 1
   out.begin('P').cstring("").cstring(plan.sql).int16(plan.oids.length)
   for oid in plan.oids
@@ -1180,7 +1219,7 @@ private diagnosticOf(m: Message) -> Diagnostic
 // otherwise.
 private finished(
     d: Diagnostic,
-    localized: string
+    localized: string,
 ) -> Diagnostic = if d.severity == "" then d with {severity = localized} else d
 
 // What kind of server a connection reached: a standby or not, and read-only by default or not; a
@@ -1242,7 +1281,10 @@ object Connection
 
   // `attempt`, within the configuration's `connectTimeout` where it sets one: where the time runs
   // out first, the attempt is cancelled wherever it is, and the answer is a `TimedOut` failure.
-  private bounded(config: PgConfig) -> Result[(Connection, ServerKind), PgError] = config.connectTimeout match
+  private bounded(config: PgConfig) -> Result[
+    (Connection, ServerKind),
+    PgError,
+  ] = config.connectTimeout match
     Some(d) if d.micros > 0 -> withTimeout(d, _ -> attempt(config)) match
       Some(r) -> r
       None -> Err(Io(IoError(io.TimedOut, "connect to", s"${config.host}:${config.port}")))
@@ -1264,11 +1306,12 @@ object Connection
   // the server reports them where it does (from version 14), and as it answers when asked otherwise.
   private kindOf(c: Connection) -> Result[ServerKind, PgError] =
     (c.parameter("in_hot_standby"), c.parameter("default_transaction_read_only")) match
-      (Some(standby), Some(readOnly)) -> Ok(ServerKind(standby == "on", standby == "on" or readOnly == "on"))
+      (Some(standby), Some(readOnly)) -> Ok(ServerKind(
+        standby == "on",
+        standby == "on" or readOnly == "on",
+      ))
       _ ->
-        val answer = c.simpleQuery(
-          "SELECT pg_catalog.pg_is_in_recovery(), pg_catalog.current_setting('transaction_read_only')"
-        )?
+        val answer = c.simpleQuery("SELECT pg_catalog.pg_is_in_recovery(), pg_catalog.current_setting('transaction_read_only')")?
         answer.headOption.flatMap(r -> r.rows.headOption) match
           Some(row) ->
             val standby = row.get[string](0)? == "t"
@@ -1308,9 +1351,8 @@ object Connection
     if not tls then return Ok(halved(tcp, config, false))
     tcp.write(Out().beginUntyped().int32(SslRequestCode).close().toArray()).mapErr(e -> Io(e))?
     val answer = tcp.read(1).mapErr(e -> Io(e))?
-    if answer.length == 0 then return Err(
-      Io(IoError(io.ConnectionReset, "read from", s"${config.host}:${config.port}"))
-    )
+    if answer.length == 0
+      return Err(Io(IoError(io.ConnectionReset, "read from", s"${config.host}:${config.port}")))
     char(int(answer(0))) match
       'S' ->
         val settings = config.rootCertificate match

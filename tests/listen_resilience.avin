@@ -11,8 +11,8 @@ import avin.time.{Duration, millis, monotonic, seconds}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Disconnected, Host, ListenEvent, Listener, NotSent, Notification, Notified, PgConfig, PgError, PgPool, Reconnected,
-  ReadWrite, Server
+  Disconnected, Host, ListenEvent, Listener, NotSent, Notification, Notified, PgConfig, PgError,
+  PgPool, Reconnected, ReadWrite, Server
 }
 
 // A NotificationResponse from backend 9.
@@ -37,7 +37,9 @@ idleNotificationToHook() -> Result[unit, PgError]
     assert(not c.isBroken)
     c.close())
 
-@test("a notification between requests with no hook is dropped, not taken for an unexpected message")
+@test(
+  "a notification between requests with no hook is dropped, not taken for an unexpected message"
+)
 idleNotificationDropped() -> Result[unit, PgError]
   val steps = [ReadUntyped, Send(started), Send(note("jobs", "one")), ReadTyped, Send(answer)]
   connectTo(steps, use = c ->
@@ -102,7 +104,7 @@ notifiedWhileIdleInPool() -> Result[unit, PgError]
     config with {notifications = Some(heardBy(heard))},
     maxSize = 1,
     pingAfter = None,
-    healthCheck = None
+    healthCheck = None,
   )
   val pid = db.use(c ->
     c.simpleQuery("listen idlepool")?
@@ -118,7 +120,7 @@ notifiedWhileIdleInPool() -> Result[unit, PgError]
     config with {notifications = Some(heardBy(heard))},
     maxSize = 1,
     pingAfter = Some(Duration(0)),
-    healthCheck = None
+    healthCheck = None,
   )
   val pingPid = pinging.use(c ->
     c.simpleQuery("listen idlepool")?
@@ -133,18 +135,21 @@ notifiedWhileIdleInPool() -> Result[unit, PgError]
   pinging.close()
   Ok(())
 
-@test(
-  "a listener on a host list passes over a refusing host and a silent one, within the connect timeout, and reconnects the same way"
-)
+@test("a listener on a host list passes over a refusing host and a silent one, within the connect timeout, and reconnects the same way")
 listenerMultiHost() -> Result[unit, PgError]
   val (base, rw, ro) = bothServers() match
     Some(b) -> b
     None -> return Ok(())
   val config = base with {
-    hosts = [Host("127.0.0.1", 1), Host(unanswered, 5432), Host("127.0.0.1", ro), Host("127.0.0.1", rw)],
+    hosts = [
+      Host("127.0.0.1", 1),
+      Host(unanswered, 5432),
+      Host("127.0.0.1", ro),
+      Host("127.0.0.1", rw),
+    ],
     targetSessionAttrs = ReadWrite,
     connectTimeout = Some(millis(300)),
-    applicationName = Some("listen-multihost")
+    applicationName = Some("listen-multihost"),
   }
   val began = monotonic()
   val l = Listener.open(config, ["mh"], minBackoff = millis(20))?

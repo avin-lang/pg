@@ -14,9 +14,8 @@ private withTable(name: string) -> Option[Result[Connection, PgError]] = testCon
   c.simpleQuery(s"drop table if exists $name; create table $name (n int)")?
   Ok(c))
 
-private countIn(c: Connection, table: string) -> Result[long, PgError] = c.queryValue[long](
-  s"select count(*) from $table"
-)
+private countIn(c: Connection, table: string) -> Result[long, PgError] =
+  c.queryValue[long](s"select count(*) from $table")
 
 @test("a transaction whose body answers Ok is committed, seen by another connection")
 commits() -> Result[unit, PgError]
@@ -90,7 +89,10 @@ nested() -> Result[unit, PgError]
     assertEq(kept, Ok(long(1)))
     outer.queryValue[long]("select count(*) from tx_nested"))
   assertEq(answer, Ok(long(3)))
-  assertEq(c.query("select n from tx_nested order by n")?.map(r -> r.get[int](0)), [Ok(1), Ok(3), Ok(4)])
+  assertEq(
+    c.query("select n from tx_nested order by n")?.map(r -> r.get[int](0)),
+    [Ok(1), Ok(3), Ok(4)],
+  )
   // An outer failure undoes the inner work that was released.
   val undone = c.transaction(outer ->
     outer.transaction(tx -> tx.execute("insert into tx_nested values (5)"))?
@@ -100,7 +102,9 @@ nested() -> Result[unit, PgError]
   c.simpleQuery("drop table tx_nested")?
   c.close()
 
-@test("a statement whose thread is cancelled is cancelled on the server, and the connection goes on")
+@test(
+  "a statement whose thread is cancelled is cancelled on the server, and the connection goes on"
+)
 cancelledStatement() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?

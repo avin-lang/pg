@@ -31,7 +31,7 @@ data QueryStart(
     paramCount: int,
     pid: int,
     params: Vector[PgValue] = [],
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 // A statement has finished: how long it took, the rows it returned or touched (the larger of the
@@ -46,7 +46,7 @@ data QueryEnd(
     tag: string,
     error: Option[PgError],
     cancelled: bool,
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 impl QueryEnd
@@ -80,7 +80,7 @@ data PrepareEnd(
     columnCount: int,
     error: Option[PgError],
     cancelled: bool,
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 impl PrepareEnd
@@ -108,7 +108,13 @@ data AuthMethod
   ScramSha256
 
 // A connection is about to be made.
-data ConnectStart(host: string, port: int, user: string, database: string, requestId: Option[string] = None)
+data ConnectStart(
+    host: string,
+    port: int,
+    user: string,
+    database: string,
+    requestId: Option[string] = None,
+)
 
 // A connection has been made, or failed to be: how long it took, the server process serving it,
 // whether it is encrypted, and how it authenticated. A failed one has `pid` 0, `tls` false and no
@@ -124,7 +130,7 @@ data ConnectEnd(
     auth: Option[AuthMethod],
     error: Option[PgError],
     cancelled: bool,
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 // Watches every connection made with the configuration, a pool's among them. Under `sslmode=prefer`
@@ -150,7 +156,7 @@ data BatchEnd(
     duration: Duration,
     error: Option[PgError],
     cancelled: bool,
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 // Watches every batch a connection sends: told the batch starts, then each statement's outcome in
@@ -172,7 +178,7 @@ data AcquireEnd(
     pid: int,
     error: Option[PgError],
     cancelled: bool,
-    requestId: Option[string] = None
+    requestId: Option[string] = None,
 )
 
 // A lent connection has come back after `held`; `broken` says the pool let it go rather than keep
@@ -305,15 +311,22 @@ private tracedQuery[R](
     withValues: bool,
     pid: int,
     body: () -> Result[R, PgError],
-    counted: (R) -> (long, string)
+    counted: (R) -> (long, string),
 ) -> Result[R, PgError]
   val n = params.length
   val id = currentRequestId()
-  val span = tracer.queryStart(QueryStart(sql, n, pid, if withValues then params.map(p -> p.value) else [], id))
+  val span = tracer.queryStart(QueryStart(
+    sql,
+    n,
+    pid,
+    if withValues then params.map(p -> p.value) else [],
+    id,
+  ))
   val began = monotonic()
   var ended = false
   defer
-    if not ended then span.queryEnd(QueryEnd(sql, n, pid, monotonic() - began, 0, "", None, true, id))
+    if not ended
+      span.queryEnd(QueryEnd(sql, n, pid, monotonic() - began, 0, "", None, true, id))
   val result = body()
   ended = true
   val (rows, tag) = result match
@@ -323,7 +336,8 @@ private tracedQuery[R](
   result
 
 // A statement result's rows for a tracer: those read, or the command tag's count where that is more.
-private rowsOf(r: QueryResult) -> long = if r.affected > long(r.rows.length) then r.affected else long(r.rows.length)
+private rowsOf(r: QueryResult) -> long =
+  if r.affected > long(r.rows.length) then r.affected else long(r.rows.length)
 
 // Runs `body`, sending `batch`, between `tracer`'s start and end, telling the span each statement's
 // outcome in order once the batch has been read. A batch that could not be run at all has no
@@ -333,7 +347,7 @@ private tracedBatch(
     tracer: BatchTracer,
     batch: Batch,
     pid: int,
-    body: () -> Result[BatchResults, PgError]
+    body: () -> Result[BatchResults, PgError],
 ) -> Result[BatchResults, PgError]
   val size = batch.items.length
   val id = currentRequestId()
@@ -347,7 +361,7 @@ private tracedBatch(
   val error = result match
     Err(e) -> Some(e)
     Ok(rs) ->
-      for i in 0 ..< rs.results.length
+      for i in 0..<rs.results.length
         val item = batch.items(i)
         val n = item.params.length
         span.batchQuery(rs.results(i) match
@@ -373,27 +387,38 @@ private tracedPrepare(
     sql: string,
     name: string,
     pid: int,
-    body: () -> Result[Statement, PgError]
+    body: () -> Result[Statement, PgError],
 ) -> Result[Statement, PgError]
   val id = currentRequestId()
   val span = tracer.prepareStart(PrepareStart(sql, name, pid, id))
   val began = monotonic()
   var ended = false
   defer
-    if not ended then span.prepareEnd(PrepareEnd(sql, name, pid, monotonic() - began, 0, 0, None, true, id))
+    if not ended
+      span.prepareEnd(PrepareEnd(sql, name, pid, monotonic() - began, 0, 0, None, true, id))
   val result = body()
   ended = true
   val (params, columns) = result match
     Ok(s) -> (s.paramOids.length, s.columns.length)
     Err(_) -> (0, 0)
-  span.prepareEnd(PrepareEnd(sql, name, pid, monotonic() - began, params, columns, result.err, false, id))
+  span.prepareEnd(PrepareEnd(
+    sql,
+    name,
+    pid,
+    monotonic() - began,
+    params,
+    columns,
+    result.err,
+    false,
+    id,
+  ))
   result
 
 // Runs `body`, making a connection with `config`, between `tracer`'s start and end.
 private tracedConnect(
     tracer: ConnectTracer,
     config: PgConfig,
-    body: () -> Result[Connection, PgError]
+    body: () -> Result[Connection, PgError],
 ) -> Result[Connection, PgError]
   val database = config.database.getOrElse(config.user)
   val id = currentRequestId()
@@ -401,9 +426,20 @@ private tracedConnect(
   val began = monotonic()
   var ended = false
   defer
-    if not ended then span.connectEnd(
-      ConnectEnd(config.host, config.port, config.user, database, monotonic() - began, 0, false, None, None, true, id)
-    )
+    if not ended
+      span.connectEnd(ConnectEnd(
+        config.host,
+        config.port,
+        config.user,
+        database,
+        monotonic() - began,
+        0,
+        false,
+        None,
+        None,
+        true,
+        id,
+      ))
   val result = body()
   ended = true
   val took = monotonic() - began
@@ -419,7 +455,7 @@ private tracedConnect(
       Some(c.authMethod),
       None,
       false,
-      id
+      id,
     )
     Err(e) -> ConnectEnd(config.host, config.port, config.user, database, took, 0, false, None, Some(e), false, id))
   result

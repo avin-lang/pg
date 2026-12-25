@@ -21,13 +21,16 @@ readmeCopyRows() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   db.execute("create temporary table readings (sensor int, at timestamptz, value float8)")?
-  val rows: Vector[Vector[ToPg]] = [[1, Instant(1700000000000000), 20.5], [2, Instant(1700000000000000), PgNull]]
+  val rows: Vector[Vector[ToPg]] = [
+    [1, Instant(1700000000000000), 20.5],
+    [2, Instant(1700000000000000), PgNull],
+  ]
   val n = db.copyFrom("readings", ["sensor", "at", "value"], rows)?
   assertEq(n, long(2))
   val feed = Channel[Vector[ToPg]](256)
   val copied = scope(s ->
     s.spawn(() ->
-      for i in 0 ..< 100000
+      for i in 0..<100000
         feed.send([i rem 10, Instant(1700000000000000 + long(i)), real(i)])
       feed.close())
     db.copyFrom("readings", [], feed))?
@@ -48,7 +51,7 @@ readmeCopyFiles() -> Result[unit, PgError]
   val dir = fs.tempDir("pg-copy").mapErr(e -> pg.Io(e))?
   fs.writeText(
     s"${dir.path}/readings.csv",
-    "sensor,at,value\n1,2024-01-01 00:00:00+00,1.5\n2,2024-01-02 00:00:00+00,\n"
+    "sensor,at,value\n1,2024-01-01 00:00:00+00,1.5\n2,2024-01-02 00:00:00+00,\n",
   )
     .mapErr(e -> pg.Io(e))?
   db.execute("create temporary table readings (sensor int, at timestamptz, value float8)")?
@@ -60,7 +63,7 @@ readmeCopyFiles() -> Result[unit, PgError]
   _ = out.close()
   assertEq(
     fs.readText(s"${dir.path}/backup.csv").ok,
-    Some("1,2024-01-01 00:00:00+00,1.5\n2,2024-01-02 00:00:00+00,\n")
+    Some("1,2024-01-01 00:00:00+00,1.5\n2,2024-01-02 00:00:00+00,\n"),
   )
   _ = dir.close()
   db.close()
@@ -80,10 +83,14 @@ readmeCopyWriters() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   db.simpleQuery(
-    "drop table if exists readme_readings; create table readme_readings (sensor int, value float8);" + " insert into readme_readings select g, g / 2.0 from generate_series(1, 1000) g"
+    "drop table if exists readme_readings; create table readme_readings (sensor int, value float8);"
+      + " insert into readme_readings select g, g / 2.0 from generate_series(1, 1000) g"
   )?
   val counter = LineCount()
-  assertEq(db.copyOut("copy readme_readings to stdout (format csv, header true)", counter)?, long(1000))
+  assertEq(
+    db.copyOut("copy readme_readings to stdout (format csv, header true)", counter)?,
+    long(1000),
+  )
   assertEq(counter.lines, 1001)
   val handler: Handler = req ->
     if req.method == "GET" and req.path == "/readings.csv" then

@@ -10,8 +10,8 @@ import avin.time.{millis, monotonic, seconds}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Atomic, BadColumn, Batch, BatchResults, Closed, Config, Connection, FromRow, Independent, NoMoreResults, PgError,
-  PgPool, RolledBack, Skipped
+  Atomic, BadColumn, Batch, BatchResults, Closed, Config, Connection, FromRow, Independent,
+  NoMoreResults, PgError, PgPool, RolledBack, Skipped
 }
 
 data BatchUser(id: int, name: string) derives FromRow
@@ -23,12 +23,12 @@ private batchTable(name: string, columns: string = "n int") -> Option[Result[Con
     c.simpleQuery(s"drop table if exists $name; create table $name ($columns)")?
     Ok(c))
 
-private countOf(c: Connection, table: string) -> Result[long, PgError] = c.queryValue[long](
-  s"select count(*) from $table"
-)
+private countOf(c: Connection, table: string) -> Result[long, PgError] =
+  c.queryValue[long](s"select count(*) from $table")
 
 // The SQLSTATE of the result at `index`, or `None` where it succeeded or failed on this side.
-private codeAt(results: BatchResults, index: int) -> Option[string] = results.get(index).err.flatMap(e -> e.code)
+private codeAt(results: BatchResults, index: int) -> Option[string] =
+  results.get(index).err.flatMap(e -> e.code)
 
 @test("a batch runs its statements in order and answers each one's result, read as it asks")
 happyPath() -> Result[unit, PgError]
@@ -50,7 +50,10 @@ happyPath() -> Result[unit, PgError]
   assertEq(r.remaining, 6)
   assertEq(r.execute(), Ok(long(1)))
   assertEq(r.execute(), Ok(long(2)))
-  assertEq(r.queryAs[BatchUser](), Ok([BatchUser(1, "ada"), BatchUser(2, "grace"), BatchUser(3, "edsger")]))
+  assertEq(
+    r.queryAs[BatchUser](),
+    Ok([BatchUser(1, "ada"), BatchUser(2, "grace"), BatchUser(3, "edsger")]),
+  )
   assertEq(r.queryValue[long](), Ok(long(2)))
   assertEq(r.execute(), Ok(long(2)))
   assertEq(r.queryOne()?.map(row -> row.get[string]("name")), Some(Ok("ADA")))
@@ -74,15 +77,22 @@ mixedKinds() -> Result[unit, PgError]
     None -> return Ok(())
   val doubled = c.prepare("select $1::int * 2")?
   val results = c.sendBatch(
-    Batch().queue("create temporary table batch_mixed (n int, label text)").queue(
-        "insert into batch_mixed values ($1, $2), ($3, $4) returning n",
-        1,
-        "one",
-        2,
-        None: Option[string]
-    ).queue("").queue(doubled, 21).queue("select label from batch_mixed order by n").queue(
-      "delete from batch_mixed where label is null"
-    ).queue(doubled, -4).queue("select $1::text, $2::bool, $3::float8", "x", true, 1.5).queue("drop table batch_mixed")
+    Batch()
+      .queue("create temporary table batch_mixed (n int, label text)")
+      .queue(
+          "insert into batch_mixed values ($1, $2), ($3, $4) returning n",
+          1,
+          "one",
+          2,
+          None: Option[string],
+      )
+      .queue("")
+      .queue(doubled, 21)
+      .queue("select label from batch_mixed order by n")
+      .queue("delete from batch_mixed where label is null")
+      .queue(doubled, -4)
+      .queue("select $1::text, $2::bool, $3::float8", "x", true, 1.5)
+      .queue("drop table batch_mixed")
   )?
   assertEq(results.failure, None)
   val r = results.reader()
@@ -110,11 +120,12 @@ atomicFailure() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   val results = c.sendBatch(
-    Batch().queue(
-      "insert into batch_atomic values (1)"
-    ).queue("select n from batch_atomic").queue("select 1 / $1", 0).queue(
-      "insert into batch_atomic values (2)"
-    ).queue("select 3")
+    Batch()
+      .queue("insert into batch_atomic values (1)")
+      .queue("select n from batch_atomic")
+      .queue("select 1 / $1", 0)
+      .queue("insert into batch_atomic values (2)")
+      .queue("select 3")
   )?
   assertEq(results.length, 5)
   assertEq(results.get(0)?.affected, long(1))
@@ -129,9 +140,11 @@ atomicFailure() -> Result[unit, PgError]
   assert(not c.inTransaction)
   assert(not c.isBroken)
   // A failure in the first statement, and in the last.
-  val first = c.sendBatch(Batch().queue("select 1 / 0").queue("insert into batch_atomic values (3)"))?
+  val first =
+    c.sendBatch(Batch().queue("select 1 / 0").queue("insert into batch_atomic values (3)"))?
   assertEq((codeAt(first, 0), first.get(1).err), (Some("22012"), Some(Skipped)))
-  val last = c.sendBatch(Batch().queue("insert into batch_atomic values (4)").queue("select 1 / 0"))?
+  val last =
+    c.sendBatch(Batch().queue("insert into batch_atomic values (4)").queue("select 1 / 0"))?
   assertEq((last.get(0)?.affected, codeAt(last, 1)), (long(1), Some("22012")))
   assertEq(countOf(c, "batch_atomic"), Ok(long(0)))
   assertEq(c.queryValue[int]("select 5"), Ok(5))
@@ -144,11 +157,9 @@ atomicRefused() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   // A statement the server refuses to prepare is sent unprepared, and fails in its place.
-  val unprepared = c.sendBatch(
-    Batch().queue(
-      "insert into batch_refused values (1)"
-    ).queue("select * from no_such_table").queue("insert into batch_refused values (2)")
-  )?
+  val unprepared = c.sendBatch(Batch().queue(
+    "insert into batch_refused values (1)"
+  ).queue("select * from no_such_table").queue("insert into batch_refused values (2)"))?
   assertEq(unprepared.get(0)?.affected, long(1))
   assertEq(codeAt(unprepared, 1), Some("42P01"))
   assertEq(unprepared.get(2).err, Some(Skipped))
@@ -159,32 +170,35 @@ atomicRefused() -> Result[unit, PgError]
   assertEq((syntax.get(0)?.affected, codeAt(syntax, 1)), (long(1), Some("42601")))
   // An unprepared statement's parameters are sent as text, and its rows read as text, NULLs and all.
   val typed = c.sendBatch(
-    Batch().queue("create temporary table batch_later (n int, t text, b bool)").queue(
-        "insert into batch_later values ($1, $2, $3), ($4, $5, $6)",
-        7,
-        "seven",
-        true,
-        8,
-        None: Option[string],
-        false
-    ).queue("select n, t, b from batch_later order by n")
+    Batch()
+      .queue("create temporary table batch_later (n int, t text, b bool)")
+      .queue(
+          "insert into batch_later values ($1, $2, $3), ($4, $5, $6)",
+          7,
+          "seven",
+          true,
+          8,
+          None: Option[string],
+          false,
+      )
+      .queue("select n, t, b from batch_later order by n")
   )?
   val rows = typed.get(2)?.rows
   assertEq(
     rows.map(r -> (r.get[int]("n"), r.get[Option[string]]("t"), r.get[bool]("b"))),
     [
       (Ok(7), Ok(Some("seven")), Ok(true)),
-      (Ok(8), Ok(None), Ok(false))
-    ]
+      (Ok(8), Ok(None), Ok(false)),
+    ],
   )
   // Parameters that do not fit a prepared statement: a `Config` error, found before anything is
   // sent, so nothing runs.
   val insert = c.prepare("insert into batch_refused values ($1)")?
   val unbound = c.sendBatch(
-    Batch().queue(
+    Batch().queue("insert into batch_refused values ($1)", 7).queue(insert, 1, 2).queue(
       "insert into batch_refused values ($1)",
-      7
-    ).queue(insert, 1, 2).queue("insert into batch_refused values ($1)", 8)
+      8,
+    )
   )?
   assertEq(unbound.get(0).err, Some(Skipped))
   assertEq(unbound.get(1).err, Some(Config("the statement has 1 parameters and 2 were given")))
@@ -202,14 +216,15 @@ independentFailure() -> Result[unit, PgError]
     None -> return Ok(())
   val insert = c.prepare("insert into batch_independent values ($1)")?
   val results = c.sendBatch(
-    Batch().queue(
-      "insert into batch_independent values (1)"
-    ).queue("select 1 / $1", 0).queue(
-      "insert into batch_independent values (2)"
-    ).queue("select * from no_such_table").queue(insert, 1, 2).queue(
-      "insert into batch_independent values (3)"
-    ).queue("select count(*) from batch_independent"),
-    Independent
+    Batch()
+      .queue("insert into batch_independent values (1)")
+      .queue("select 1 / $1", 0)
+      .queue("insert into batch_independent values (2)")
+      .queue("select * from no_such_table")
+      .queue(insert, 1, 2)
+      .queue("insert into batch_independent values (3)")
+      .queue("select count(*) from batch_independent"),
+    Independent,
   )?
   assertEq(results.get(0)?.affected, long(1))
   assertEq(codeAt(results, 1), Some("22012"))
@@ -231,12 +246,12 @@ dependsOnEarlier() -> Result[unit, PgError]
     None -> return Ok(())
   for mode in [Atomic, Independent]
     val r = c.sendBatch(
-      Batch().queue("create temporary table batch_made (n int)").queue(
-        "insert into batch_made values ($1), ($2)",
-        1,
-        2
-      ).queue("select sum(n) from batch_made").queue("drop table batch_made"),
-      mode
+      Batch()
+        .queue("create temporary table batch_made (n int)")
+        .queue("insert into batch_made values ($1), ($2)", 1, 2)
+        .queue("select sum(n) from batch_made")
+        .queue("drop table batch_made"),
+      mode,
     )?
     assertEq(r.failure, None)
     assertEq(r.get(2)?.rows(0).get[long](0), Ok(long(3)))
@@ -244,11 +259,9 @@ dependsOnEarlier() -> Result[unit, PgError]
   // and the statements the batch did prepare stay prepared after the transaction ends.
   val base = c.cachedStatements
   val answer = c.transaction(tx ->
-    val r = tx.sendBatch(
-      Batch().queue("select $1::int + 100", 1).queue(
-        "create temporary table batch_tx_made (n int)"
-      ).queue("insert into batch_tx_made values ($1)", 5).queue("select n from batch_tx_made")
-    )?
+    val r = tx.sendBatch(Batch().queue("select $1::int + 100", 1).queue(
+      "create temporary table batch_tx_made (n int)"
+    ).queue("insert into batch_tx_made values ($1)", 5).queue("select n from batch_tx_made"))?
     assertEq(r.failure, None)
     assert(tx.inTransaction)
     Ok(r.get(3)?.rows(0).get[int](0)?))
@@ -283,7 +296,7 @@ emptyBatch() -> Result[unit, PgError]
 // rows of that text: megabytes each way, which neither end's socket buffers can hold.
 private heavy(n: int, width: int, rows: int) -> Batch
   var b = Batch()
-  for i in 0 ..< n
+  for i in 0..<n
     b = b.queue("insert into batch_large values ($1, $2)", i, "x".repeat(width))
     b = b.queue("select repeat('y', $1) from generate_series(1, $2)", width, rows)
   b
@@ -310,7 +323,7 @@ largeBatches() -> Result[unit, PgError]
     assertEq(c.queryValue[long]("select sum(length(body)) from batch_large"), Ok(long(4000000)))
   // Ten thousand small statements, and a failure at the very end of them undoing them all.
   var small = Batch()
-  for i in 0 ..< 10000
+  for i in 0..<10000
     small = small.queue("insert into batch_large values ($1, null)", i)
   c.execute("truncate batch_large")?
   assertEq(c.sendBatch(small)?.failure, None)
@@ -335,7 +348,9 @@ inTransaction() -> Result[unit, PgError]
     None -> return Ok(())
   val answer = c.transaction(tx ->
     tx.execute("insert into batch_tx values (1)")?
-    val r = tx.sendBatch(Batch().queue("insert into batch_tx values (2)").queue("select count(*) from batch_tx"))?
+    val r = tx.sendBatch(
+      Batch().queue("insert into batch_tx values (2)").queue("select count(*) from batch_tx")
+    )?
     assert(tx.inTransaction)
     r.reader().next()?
     r.reader().execute())
@@ -344,7 +359,9 @@ inTransaction() -> Result[unit, PgError]
   // A failing statement in the batch aborts the transaction, which is rolled back.
   val failed = c.transaction(tx ->
     tx.execute("insert into batch_tx values (3)")?
-    tx.sendBatch(Batch().queue("insert into batch_tx values (4)").queue("select 1 / 0"))?.failure match
+    tx.sendBatch(
+      Batch().queue("insert into batch_tx values (4)").queue("select 1 / 0")
+    )?.failure match
       Some(e) -> Err(e)
       None -> Ok(()))
   assertEq(failed.err.flatMap(e -> e.code), Some("22012"))
@@ -352,7 +369,10 @@ inTransaction() -> Result[unit, PgError]
   // A body that answers Ok after its batch failed is rolled back as RolledBack, in either mode.
   for mode in [Atomic, Independent]
     val swallowed = c.transaction(tx ->
-      _ = tx.sendBatch(Batch().queue("insert into batch_tx values (5)").queue("select 1 / 0"), mode)?
+      _ = tx.sendBatch(
+        Batch().queue("insert into batch_tx values (5)").queue("select 1 / 0"),
+        mode,
+      )?
       Ok(()))
     assertEq(swallowed, Err(RolledBack))
   // In an independent batch inside a transaction, the statements after a failure fail as the
@@ -380,9 +400,9 @@ inTransaction() -> Result[unit, PgError]
 // them; answers the counts.
 private batchRounds(db: PgPool, t: int, rounds: int, per: int) -> Result[Vector[long], PgError]
   var counts: Vector[long] = []
-  for round in 0 ..< rounds
+  for round in 0..<rounds
     var b = Batch()
-    for i in 0 ..< per
+    for i in 0..<per
       b = b.queue("insert into batch_pool values ($1, $2)", t, round * per + i)
     b = b.queue("select count(*) from batch_pool where t = $1", t)
     val results = db.sendBatch(b)?
@@ -402,16 +422,19 @@ pooledBatches() -> Result[unit, PgError]
   val rounds = 5
   val per = 50
   val answers = scope(s ->
-    val started = (0 ..< threads).map(t -> s.spawn(() -> batchRounds(db, t, rounds, per)))
+    val started = (0..<threads).map(t -> s.spawn(() -> batchRounds(db, t, rounds, per)))
     started.map(th -> th.join()))
   for a in answers
     // Each thread's rows are its own, so its counts go up by `per` a round whatever the others do.
-    assertEq(a?, (1 .. rounds).map(k -> long(k * per)).toVector)
-  assertEq(db.use(c -> c.queryValue[long]("select count(*) from batch_pool")), Ok(long(threads * rounds * per)))
+    assertEq(a?, (1..rounds).map(k -> long(k * per)).toVector)
+  assertEq(
+    db.use(c -> c.queryValue[long]("select count(*) from batch_pool")),
+    Ok(long(threads * rounds * per)),
+  )
   // A batch in a pooled transaction, and one that fails, after which the connection is lent again.
   assertEq(
     db.transaction(c -> c.sendBatch(Batch().queue("delete from batch_pool where t = 0"))?.get(0)),
-    Ok(pg.QueryResult(s"DELETE ${rounds * per}", []))
+    Ok(pg.QueryResult(s"DELETE ${rounds * per}", [])),
   )
   assertEq(codeAt(db.sendBatch(Batch().queue("select 1 / 0"))?, 0), Some("22012"))
   val stats = db.stats()
@@ -428,15 +451,16 @@ cancelledBatch() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   var tail = Batch()
-  for i in 0 ..< 3000
+  for i in 0..<3000
     tail = tail.queue("insert into batch_cancel values ($1)", i)
   val started = monotonic()
   for mode in [Atomic, Independent]
     // The sleep comes first and the batch is written by its own thread, so the cancellation finds
     // the batch's Sync not yet read, and perhaps not yet written.
-    val b = Batch(
-      Batch().queue("insert into batch_cancel values (-1)").queue("select pg_sleep(30)").items ++ tail.items
-    )
+    val b = Batch(Batch().queue(
+        "insert into batch_cancel values (-1)"
+      ).queue("select pg_sleep(30)").items
+      ++ tail.items)
     assert(withTimeout(millis(300), _ -> c.sendBatch(b, mode)).isEmpty)
     assert(not c.isBroken)
     assert(not c.inTransaction)
@@ -457,7 +481,7 @@ cancelledBatch() -> Result[unit, PgError]
   for limit in [long(5), long(20), long(60)]
     val d = testConnection().get?
     var big = Batch()
-    for i in 0 ..< 2000
+    for i in 0..<2000
       big = big.queue("select length($1)", "z".repeat(10000))
     _ = withTimeout(millis(limit), _ -> d.sendBatch(big))
     assert(d.isBroken or d.queryValue[int]("select 8") == Ok(8))
@@ -465,7 +489,9 @@ cancelledBatch() -> Result[unit, PgError]
   c.simpleQuery("drop table batch_cancel")?
   c.close()
 
-@test("the statement cache serves a batch: a statement queued many times is prepared once, and kept")
+@test(
+  "the statement cache serves a batch: a statement queued many times is prepared once, and kept"
+)
 batchCache() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
@@ -475,10 +501,10 @@ batchCache() -> Result[unit, PgError]
   assertEq(c.queryValue[int]("select $1::int + 1", 1), Ok(2))
   val base = c.cachedStatements
   var b = Batch()
-  for i in 0 ..< 100
+  for i in 0..<100
     b = b.queue("select $1::int + 1", i).queue("select $1::int * 3", i)
   val r = c.sendBatch(b)?.reader()
-  for i in 0 ..< 100
+  for i in 0..<100
     assertEq((r.queryValue[int](), r.queryValue[int]()), (Ok(i + 1), Ok(i * 3)))
   // Only the second text was new.
   assertEq(c.cachedStatements, base + 1)
@@ -491,14 +517,16 @@ batchCache() -> Result[unit, PgError]
   assertEq(c.queryValue[long](prepared), Ok(long(base + 2)))
   c.close()
 
-@test("a batch of more statements than the cache holds, and one with no cache, leave nothing behind")
+@test(
+  "a batch of more statements than the cache holds, and one with no cache, leave nothing behind"
+)
 batchSmallCache() -> Result[unit, PgError]
   val url = testUrl("sslmode=disable&statement_cache_size=2") match
     Some(u) -> u
     None -> return Ok(())
   val c = pg.connect(url)?
   var b = Batch()
-  for i in 0 ..< 6
+  for i in 0..<6
     b = b.queue(s"select $i").queue(s"select $i + 10")
   val results = c.sendBatch(b)?
   assertEq(results.failure, None)
@@ -510,7 +538,9 @@ batchSmallCache() -> Result[unit, PgError]
   assertEq(c.sendBatch(b)?.failure, None)
   c.close()?
   val none = pg.connect(testUrl("sslmode=disable&statement_cache_size=0").get)?
-  val r = none.sendBatch(Batch().queue("select $1::int", 3).queue("select $1::int", 4).queue("select 5"))?.reader()
+  val r = none.sendBatch(
+    Batch().queue("select $1::int", 3).queue("select $1::int", 4).queue("select 5")
+  )?.reader()
   assertEq((r.queryValue[int](), r.queryValue[int](), r.queryValue[int]()), (Ok(3), Ok(4), Ok(5)))
   assertEq(none.cachedStatements, 0)
   assertEq(none.queryValue[long]("select count(*) from pg_prepared_statements"), Ok(long(0)))
@@ -525,7 +555,9 @@ batchStale() -> Result[unit, PgError]
   c.execute("insert into batch_shapes values (1)")?
   assertEq(c.query("select * from batch_shapes")?(0).length, 1)
   c.execute("alter table batch_shapes add column name text default 'x'")?
-  val b = Batch().queue("insert into batch_shapes values (2)").queue("select * from batch_shapes order by id")
+  val b = Batch()
+    .queue("insert into batch_shapes values (2)")
+    .queue("select * from batch_shapes order by id")
   val rows = c.sendBatch(b)?.get(1)?.rows
   assertEq(rows.map(row -> row.get[string]("name")), [Ok("x"), Ok("x")])
   // The first run was rolled back, so the rerun inserted once.

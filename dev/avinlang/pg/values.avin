@@ -5,7 +5,11 @@ module dev.avinlang.pg
 // value as a type of the program's, and `ToPg` makes a parameter of one.
 
 import avin.encoding.{fromHex, toHex}
-import avin.time.{Date, DateTime, Instant, parseDate, parseDateTime, parseTime, parseTimestamp, Time}
+
+import avin.time.{
+  Date, DateTime, Instant, parseDate, parseDateTime, parseTime, parseTimestamp, Time
+}
+
 import avin.uuid.Uuid
 import dev.avinlang.json
 import dev.avinlang.json.Json
@@ -158,7 +162,8 @@ typeName(1184) = "timestamptz"
 typeName(1700) = "numeric"
 typeName(2950) = "uuid"
 typeName(3802) = "jsonb"
-typeName(oid) = if elementOf(oid) != 0 then typeName(elementOf(oid)) + "[]" else s"the type with OID $oid"
+typeName(oid) =
+  if elementOf(oid) != 0 then typeName(elementOf(oid)) + "[]" else s"the type with OID $oid"
 
 // What a value holds, for an error message.
 private kindOf(v: PgValue) -> string = v match
@@ -181,7 +186,12 @@ private kindOf(v: PgValue) -> string = v match
 // ---- Decoding what the server sends ----
 
 private dateOfDays(days: int) -> Date =
-  if days == int.MaxValue then Date.Max elif days == int.MinValue then Date.Min else Date(days + int(EpochDays))
+  if days == int.MaxValue
+    Date.Max
+  elif days == int.MinValue
+    Date.Min
+  else
+    Date(days + int(EpochDays))
 
 private readingOfMicros(us: long) -> DateTime
   if us == long.MaxValue then return DateTime.Max
@@ -190,7 +200,12 @@ private readingOfMicros(us: long) -> DateTime
   DateTime(Date(int(days + EpochDays)), Time(us mod MicrosPerDay))
 
 private instantOfMicros(us: long) -> Instant =
-  if us == long.MaxValue then Instant.Max elif us == long.MinValue then Instant.Min else Instant(us + EpochMicros)
+  if us == long.MaxValue
+    Instant.Max
+  elif us == long.MinValue
+    Instant.Min
+  else
+    Instant(us + EpochMicros)
 
 // A value of type `oid` sent in binary.
 private decodeBinary(oid: int, bytes: Array[byte]) -> Result[PgValue, string]
@@ -222,7 +237,10 @@ private decodeBinary(oid: int, bytes: Array[byte]) -> Result[PgValue, string]
     _ ->
       if elementOf(oid) != 0 then return decodeBinaryArray(bytes)
       return Ok(PgOther(oid, string.fromUtf8Lossy(bytes)))
-  if r.failed or r.remaining != 0 then Err(s"a ${typeName(oid)} of ${bytes.length} bytes") else Ok(value)
+  if r.failed or r.remaining != 0
+    Err(s"a ${typeName(oid)} of ${bytes.length} bytes")
+  else
+    Ok(value)
 
 // The sign words of a binary numeric.
 private val NumericNegative = 0x4000
@@ -244,7 +262,8 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
   while i < n
     groups.addOne(r.int16())
     i += 1
-  if r.failed or r.remaining != 0 or n < 0 or scale < 0 then return Err(s"a numeric of ${bytes.length} bytes")
+  if r.failed or r.remaining != 0 or n < 0 or scale < 0
+    return Err(s"a numeric of ${bytes.length} bytes")
   if sign == NumericNaN then return Ok(PgOther(OidNumeric, "NaN"))
   if sign == NumericInfinity then return Ok(PgOther(OidNumeric, "Infinity"))
   if sign == NumericNegativeInfinity then return Ok(PgOther(OidNumeric, "-Infinity"))
@@ -263,9 +282,9 @@ private numericOfBinary(bytes: Array[byte]) -> Result[PgValue, string]
   while fraction.byteLength < scale
     fraction += group(j).toString.padStart(4, '0')
     j += 1
-  val text = (if sign == NumericNegative then "-" else "") + integer + (
-    if scale > 0 then "." + fraction.slice(0, scale) else ""
-  )
+  val text = (if sign == NumericNegative then "-" else "")
+    + integer
+    + (if scale > 0 then "." + fraction.slice(0, scale) else "")
   BigDecimal.parse(text).map(d -> PgNumeric(d)).okOr(s"a numeric the client cannot read: $text")
 
 // `n` in binary: its digits in groups of four from the decimal point, the leading and trailing zero
@@ -278,7 +297,8 @@ private numericToBinary(out: Out, n: BigDecimal)
     scale = 0
   val point = digits.byteLength - scale
   val integer = if point > 0 then digits.slice(0, point) else ""
-  val fraction = if point >= 0 then digits.slice(point, digits.byteLength) else "0".repeat(-point) + digits
+  val fraction =
+    if point >= 0 then digits.slice(point, digits.byteLength) else "0".repeat(-point) + digits
   val whole = "0".repeat((4 - integer.byteLength rem 4) rem 4) + integer
   val all = whole + fraction + "0".repeat((4 - fraction.byteLength rem 4) rem 4)
   val groups = Buffer[int]()
@@ -295,7 +315,11 @@ private numericToBinary(out: Out, n: BigDecimal)
   while last > first and groups(last - 1) == 0
     last -= 1
   if first == last then weight = 0
-  out.int16(last - first).int16(weight).int16(if n.sign < 0 then NumericNegative else 0).int16(scale)
+  out
+    .int16(last - first)
+    .int16(weight)
+    .int16(if n.sign < 0 then NumericNegative else 0)
+    .int16(scale)
   var g = first
   while g < last
     out.int16(groups(g))
@@ -343,7 +367,8 @@ private arrayLevel(r: In, element: int, sizes: Vector[int], level: int) -> Resul
 
 // A value of type `oid` sent as text. Text a known type cannot be read as, a `NaN` numeric or a
 // time of `24:00:00` for one, arrives as `PgOther`.
-private decodeText(oid: int, text: string) -> PgValue = textValue(oid, text).getOrElse(PgOther(oid, text))
+private decodeText(oid: int, text: string) -> PgValue =
+  textValue(oid, text).getOrElse(PgOther(oid, text))
 
 private textValue(oid: int, text: string) -> Option[PgValue] = oid match
   16 -> if text == "t" then Some(PgBool(true)) elif text == "f" then Some(PgBool(false)) else None
@@ -351,7 +376,10 @@ private textValue(oid: int, text: string) -> Option[PgValue] = oid match
   700 | 701 -> realOfText(text).map(x -> PgReal(x))
   1700 -> BigDecimal.parse(text).map(n -> PgNumeric(n))
   25 | 1042 | 1043 | 19 | 18 -> Some(PgText(text))
-  17 -> if text.startsWith("\\x") then fromHex(text.slice(2, text.byteLength)).ok.map(b -> PgBytes(b)) else None
+  17 -> if text.startsWith("\\x") then fromHex(text.slice(
+    2,
+    text.byteLength,
+  )).ok.map(b -> PgBytes(b)) else None
   2950 -> Uuid.parse(text).map(u -> PgUuid(u))
   1082 ->
     if text == "infinity" then Some(PgDate(Date.Max))
@@ -373,9 +401,10 @@ private textValue(oid: int, text: string) -> Option[PgValue] = oid match
 // parser reads `+05:00` and `+05:30`.
 private fullOffset(text: string) -> string
   val n = text.byteLength
-  if n >= 3 and (
-    text.byteAt(n - 3) == byte(int('+')) or text.byteAt(n - 3) == byte(int('-'))
-  ) then text + ":00" else text
+  if n >= 3 and (text.byteAt(n - 3) == byte(int('+')) or text.byteAt(n - 3) == byte(int('-')))
+    text + ":00"
+  else
+    text
 
 private realOfText(text: string) -> Option[real]
 realOfText("NaN") = Some(real.NaN)
@@ -464,7 +493,10 @@ private encodeBinary(oid: int, v: PgValue) -> Option[Vector[byte]]
     (3802, PgJson(j)) -> out.byte1(1).raw(j.render.bytes)
     (_, PgArray(element, items)) ->
       if elementOf(oid) != element then return None
-      out.int32(if items.isEmpty then 0 else 1).int32(if items.exists(i -> i == PgNull) then 1 else 0).int32(element)
+      out
+        .int32(if items.isEmpty then 0 else 1)
+        .int32(if items.exists(i -> i == PgNull) then 1 else 0)
+        .int32(element)
       if not items.isEmpty then out.int32(items.length).int32(1)
       for item in items
         if item == PgNull
@@ -507,12 +539,14 @@ private textOf(v: PgValue) -> Result[string, string] = v match
   PgText(s) -> Ok(s)
   PgBytes(b) -> Ok("\\x" + toHex(b))
   PgUuid(u) -> Ok(u.toString)
-  PgDate(d) -> Ok(if d == Date.Max then "infinity" elif d == Date.Min then "-infinity" else d.toString)
+  PgDate(d) ->
+    Ok(if d == Date.Max then "infinity" elif d == Date.Min then "-infinity" else d.toString)
   PgTime(t) -> Ok(t.toString)
-  PgTimestamp(t) -> Ok(
-    if t == DateTime.Max then "infinity" elif t == DateTime.Min then "-infinity" else s"${t.date} ${t.time}"
-  )
-  PgTimestamptz(t) -> Ok(if t == Instant.Max then "infinity" elif t == Instant.Min then "-infinity" else t.toString)
+  PgTimestamp(t) -> Ok(if t == DateTime.Max then "infinity"
+    elif t == DateTime.Min then "-infinity"
+    else s"${t.date} ${t.time}")
+  PgTimestamptz(t) ->
+    Ok(if t == Instant.Max then "infinity" elif t == Instant.Min then "-infinity" else t.toString)
   PgJson(j) -> Ok(j.render)
   PgArray(_, items) -> arrayText(items)
   PgOther(_, text) -> Ok(text)

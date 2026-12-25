@@ -12,8 +12,8 @@ import avin.time.{Duration, Instant, millis, monotonic, now, seconds}
 import dev.avinlang.pg
 
 import dev.avinlang.pg.{
-  Batch, BatchEnd, BatchQuery, BatchSpan, BatchStart, BatchTracer, Connection, DeadlinePassed, Independent, PgConfig,
-  PgError, PgPool, SlowQueryLog, SslMode, ToPg
+  Batch, BatchEnd, BatchQuery, BatchSpan, BatchStart, BatchTracer, Connection, DeadlinePassed,
+  Independent, PgConfig, PgError, PgPool, SlowQueryLog, SslMode, ToPg
 }
 
 // ---- Helpers ----
@@ -56,13 +56,15 @@ passedBeforeSend() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   val stmt = c.prepare("insert into dl_late values ($1)")?
-  val (q, d1) = lateRequest(() -> c.query("insert into dl_late values (1) returning n").map(rs -> rs.length))
+  val (q, d1) =
+    lateRequest(() -> c.query("insert into dl_late values (1) returning n").map(rs -> rs.length))
   assert(passed(q, d1))
   val (e, d2) = lateRequest(() -> c.execute("insert into dl_late values (2)"))
   assert(passed(e, d2))
   val (p, d3) = lateRequest(() -> c.execute(stmt, 3))
   assert(passed(p, d3))
-  val (s, d4) = lateRequest(() -> c.simpleQuery("insert into dl_late values (4)").map(rs -> rs.length))
+  val (s, d4) =
+    lateRequest(() -> c.simpleQuery("insert into dl_late values (4)").map(rs -> rs.length))
   assert(passed(s, d4))
   val (b, d5) = lateRequest(() ->
     c.sendBatch(Batch().queue("insert into dl_late values (5)").queue("select 1")).map(rs -> rs.results.length))
@@ -140,7 +142,9 @@ passedBeforeCommit() -> Result[unit, PgError]
   c.simpleQuery("drop table dl_commit")?
   c.close()
 
-@test("with no deadline nothing changes: no remaining time, and a statement runs as long as it takes")
+@test(
+  "with no deadline nothing changes: no remaining time, and a statement runs as long as it takes"
+)
 noDeadline() -> Result[unit, PgError]
   val c = testConnection() match
     Some(r) -> r?
@@ -166,7 +170,7 @@ midStatement() -> Result[unit, PgError]
     x -> x.queryValue[string]("select pg_sleep(30)::text").isOk,
     x -> x.execute("select pg_sleep(30)").isOk,
     x -> x.query(stmt, 30.0).isOk,
-    x -> x.simpleQuery("select 1; select pg_sleep(30)").isOk
+    x -> x.simpleQuery("select 1; select pg_sleep(30)").isOk,
   ]
   for call in calls
     val began = monotonic()
@@ -178,10 +182,8 @@ midStatement() -> Result[unit, PgError]
   // The same server session throughout: nothing was reconnected.
   assertEq(c.backendPid, pid)
   assertEq(
-    c.queryValue[long](
-      "select count(*) from pg_stat_activity where query like '%pg_sleep(30)%' and pid <> pg_backend_pid() and state = 'active'"
-    )?,
-    long(0)
+    c.queryValue[long]("select count(*) from pg_stat_activity where query like '%pg_sleep(30)%' and pid <> pg_backend_pid() and state = 'active'")?,
+    long(0),
   )
   c.close()
 
@@ -220,9 +222,10 @@ midBatch() -> Result[unit, PgError]
     Some(r) -> r?
     None -> return Ok(())
   // Atomic: what ran before the sleep is rolled back with it.
-  val b = Batch().queue(
-    "insert into dl_batch values (1)"
-  ).queue("select pg_sleep(30)").queue("insert into dl_batch values (2)")
+  val b = Batch()
+    .queue("insert into dl_batch values (1)")
+    .queue("select pg_sleep(30)")
+    .queue("insert into dl_batch values (2)")
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.sendBatch(b))))
   assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[long]("select count(*) from dl_batch")?, long(0))
@@ -231,11 +234,14 @@ midBatch() -> Result[unit, PgError]
   // statement the server is running, so the server goes on to run it, as it does under pgx.
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.sendBatch(b, Independent))))
   assert(not c.isBroken and not c.inTransaction)
-  assertEq(c.query("select n from dl_batch order by n")?.map(r -> r.get[int](0).ok), [Some(1), Some(2)])
+  assertEq(
+    c.query("select n from dl_batch order by n")?.map(r -> r.get[int](0).ok),
+    [Some(1), Some(2)],
+  )
   c.execute("truncate dl_batch")?
   // A batch large enough to be written by a thread of its own.
   var big = Batch().queue("select pg_sleep(30)")
-  for i in 0 ..< 20000
+  for i in 0..<20000
     big = big.queue("insert into dl_batch values ($1)", i)
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.sendBatch(big))))
   // Atomic, so nothing after the cancelled statement ran; a cancellation in the middle of the
@@ -255,7 +261,7 @@ midCopy() -> Result[unit, PgError]
   val rows = Channel[Vector[ToPg]](16)
   scope(s ->
     s.spawn(() ->
-      for i in 0 ..< 70000
+      for i in 0..<70000
         rows.send([i])
       ())
     assert(exceeded(withDeadline(now() + millis(500), _ -> c.copyFrom("dl_copy", [], rows))))
@@ -263,7 +269,10 @@ midCopy() -> Result[unit, PgError]
   assert(not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(0))
   // In, from a reader that blocks.
-  assert(exceeded(withDeadline(now() + millis(300), _ -> c.copyIn("copy dl_copy from stdin", SlowReader()))))
+  assert(exceeded(withDeadline(
+    now() + millis(300),
+    _ -> c.copyIn("copy dl_copy from stdin", SlowReader()),
+  )))
   assert(not c.isBroken)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(0))
   // Out, to a row function that is slow.
@@ -277,7 +286,10 @@ midCopy() -> Result[unit, PgError]
   assert(not c.isBroken and not c.inTransaction)
   // Out, raw, to a sink that is slow.
   val sink = SlowWriter(millis(100))
-  assert(exceeded(withDeadline(now() + millis(300), _ -> c.copyOut("copy dl_copy to stdout", sink))))
+  assert(exceeded(withDeadline(
+    now() + millis(300),
+    _ -> c.copyOut("copy dl_copy to stdout", sink),
+  )))
   assert(0 < sink.writes < 100)
   assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[long]("select count(*) from dl_copy")?, long(100000))
@@ -318,14 +330,19 @@ pooledStatement() -> Result[unit, PgError]
   val db = PgPool.open(url, maxSize = 1)?
   val pid = db.use(c -> Ok(c.backendPid))?
   assert(exceeded(withDeadline(now() + millis(300), _ -> db.query("select pg_sleep(30)"))))
-  assert(exceeded(withDeadline(now() + millis(300), _ -> db.transaction(tx -> tx.execute("select pg_sleep(30)")))))
+  assert(exceeded(withDeadline(
+    now() + millis(300),
+    _ -> db.transaction(tx -> tx.execute("select pg_sleep(30)")),
+  )))
   assertEq(db.use(c -> Ok((c.backendPid, c.inTransaction)))?, (pid, false))
   val stats = db.stats()
   assertEq((stats.created, stats.destroyed), (long(1), long(0)))
   db.close()
   Ok(())
 
-@test("a wait for a pooled connection ends at the deadline, and one asked for after it fails at once")
+@test(
+  "a wait for a pooled connection ends at the deadline, and one asked for after it fails at once"
+)
 poolAcquire() -> Result[unit, PgError]
   val url = testUrl() match
     Some(u) -> u
@@ -360,9 +377,12 @@ manyUnderDeadlines() -> Result[unit, PgError]
     None -> return Ok(())
   val db = PgPool.open(url, maxSize = 8)?
   val outcomes = scope(s ->
-    val threads = (0 ..< 200).map(i -> s.spawn(() ->
+    val threads = (0..<200).map(i -> s.spawn(() ->
       if i rem 2 == 0
-        val r = withDeadline(now() + millis(long(50 + i)), _ -> db.query("select pg_sleep(2)").map(_ -> 0))
+        val r = withDeadline(
+          now() + millis(long(50 + i)),
+          _ -> db.query("select pg_sleep(2)").map(_ -> 0),
+        )
         // With many threads runnable a deadline can pass a moment before its cancellation lands: a
         // request started in that moment is refused, and the body returns its refusal in time.
         val refused = r match
@@ -370,7 +390,10 @@ manyUnderDeadlines() -> Result[unit, PgError]
           _ -> false
         if exceeded(r) or refused then "" else s"$i: $r"
       else
-        val r = withDeadline(now() + seconds(60), _ -> db.use(c -> c.queryValue[int]("select $1::int4", i)))
+        val r = withDeadline(
+          now() + seconds(60),
+          _ -> db.use(c -> c.queryValue[int]("select $1::int4", i)),
+        )
         if r.ok == Some(Ok(i)) then "" else s"$i: $r"))
     threads.map(t -> t.join()))
   assertEq(outcomes.filter(o -> o != ""), [])
@@ -379,7 +402,7 @@ manyUnderDeadlines() -> Result[unit, PgError]
   assert(stats.created <= long(8))
   // Every connection is usable: eight statements at once, each on its own connection.
   val answers = scope(s ->
-    val threads = (0 ..< 8).map(_ -> s.spawn(() -> db.query("select 1 from pg_sleep(0.2)").isOk))
+    val threads = (0..<8).map(_ -> s.spawn(() -> db.query("select 1 from pg_sleep(0.2)").isOk))
     threads.map(t -> t.join()))
   assertEq(answers.count(a -> a), 8)
   db.close()
@@ -393,12 +416,14 @@ connectUnderDeadline() -> Result[unit, PgError]
   assert(exceeded(withDeadline(now() + millis(300), _ ->
     pg.connect(PgConfig(host = unanswered, sslMode = SslMode.Disable)).isOk)))
   assert(monotonic() - began < seconds(5))
-  assert(
-    exceeded(withServer([ReadUntyped], port -> withDeadline(now() + millis(300), _ -> pg.connect(config(port)).isOk)))
-  )
+  assert(exceeded(withServer(
+    [ReadUntyped],
+    port -> withDeadline(now() + millis(300), _ -> pg.connect(config(port)).isOk),
+  )))
   // A deadline sooner than the connectTimeout wins; a connectTimeout sooner than the deadline answers
   // its own TimedOut.
-  val config = PgConfig(host = unanswered, sslMode = SslMode.Disable, connectTimeout = Some(seconds(20)))
+  val config =
+    PgConfig(host = unanswered, sslMode = SslMode.Disable, connectTimeout = Some(seconds(20)))
   assert(exceeded(withDeadline(now() + millis(300), _ -> pg.connect(config).isOk)))
   val short = config with {connectTimeout = Some(millis(200))}
   val timedOut = withDeadline(now() + seconds(20), _ -> isTimeout(pg.connect(short)))
@@ -429,7 +454,7 @@ scopeThreadsInherit() -> Result[unit, PgError]
   val deadlines = Mutex(Buffer[bool]())
   val began = monotonic()
   assert(exceeded(withDeadline(now() + millis(300), s ->
-    for _ in 0 ..< 4
+    for _ in 0..<4
       _ = s.spawn(() ->
         val has = Context.current().remaining().isDefined
         deadlines.with(b ->
@@ -441,14 +466,16 @@ scopeThreadsInherit() -> Result[unit, PgError]
   assertEq(deadlines.with(b -> b.toVector), [true, true, true, true])
   // The four connections were cancelled on the server and kept.
   val answers = scope(s ->
-    val threads = (0 ..< 4).map(_ -> s.spawn(() -> db.query("select 1 from pg_sleep(0.1)").isOk))
+    val threads = (0..<4).map(_ -> s.spawn(() -> db.query("select 1 from pg_sleep(0.1)").isOk))
     threads.map(t -> t.join()))
   assertEq(answers, [true, true, true, true])
   assertEq(db.stats().destroyed, long(0))
   db.close()
   Ok(())
 
-@test("a plain spawn takes no deadline: its statement runs to completion after the body is cancelled")
+@test(
+  "a plain spawn takes no deadline: its statement runs to completion after the body is cancelled"
+)
 spawnDoesNotInherit() -> Result[unit, PgError]
   val url = testUrl() match
     Some(u) -> u
@@ -474,7 +501,10 @@ bouncerDeadlines() -> Result[unit, PgError]
   val (r, d) = lateRequest(() -> c.queryValue[int]("select $1::int4", 1))
   assert(passed(r, d))
   assert(exceeded(withDeadline(now() + millis(300), _ -> c.query("select pg_sleep(30)"))))
-  assert(exceeded(withDeadline(now() + millis(300), _ -> c.transaction(tx -> tx.execute("select pg_sleep(30)")))))
+  assert(exceeded(withDeadline(
+    now() + millis(300),
+    _ -> c.transaction(tx -> tx.execute("select pg_sleep(30)")),
+  )))
   assert(not c.isBroken and not c.inTransaction)
   assertEq(c.queryValue[int]("select $1::int4", 7)?, 7)
   assertEq(c.queryValue[int]("select count(*)::int4 from pg_prepared_statements")?, 0)
@@ -500,10 +530,13 @@ requestIdTraced() -> Result[unit, PgError]
       ("select 2", None),
       ("BEGIN", Some("r-19")),
       ("select 3", Some("r-19")),
-      ("COMMIT", Some("r-19"))
-    ]
+      ("COMMIT", Some("r-19")),
+    ],
   )
-  assertEq(pairedEnds(r).map(e -> e.requestId), [Some("r-18"), None, Some("r-19"), Some("r-19"), Some("r-19")])
+  assertEq(
+    pairedEnds(r).map(e -> e.requestId),
+    [Some("r-18"), None, Some("r-19"), Some("r-19"), Some("r-19")],
+  )
   assertEq(items(r.prepareStarts).map(p -> p.1.requestId), [Some("r-18"), None, Some("r-19")])
   assertEq(items(r.prepareEnds).map(p -> p.1.requestId), [Some("r-18"), None, Some("r-19")])
   assertEq(items(r.connectStarts).map(p -> p.1.requestId), [Some("r-17")])
@@ -560,7 +593,10 @@ requestIdBatchAndSlowLog() -> Result[unit, PgError]
   c.sendBatch(Batch().queue("select 2"))?
   _ = withValue(pg.requestId, "b-2", () ->
     withDeadline(now() + millis(300), _ -> c.sendBatch(Batch().queue("select pg_sleep(30)"))))
-  assertEq(items(ids.seen), ["start b-1", "end b-1 false", "start -", "end - false", "start b-2", "end b-2 true"])
+  assertEq(
+    items(ids.seen),
+    ["start b-1", "end b-1 false", "start -", "end - false", "start b-2", "end b-2 true"],
+  )
   withValue(pg.requestId, "s-9", () -> c.query("select pg_sleep(0.2)"))?
   c.query("select pg_sleep(0.2)")?
   val logged = items(lines)

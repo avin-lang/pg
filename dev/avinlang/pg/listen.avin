@@ -38,13 +38,13 @@ data ListenEvent
 // connection is lost, the listener says so with `Disconnected`, connects again with a backoff that
 // doubles from `minBackoff` to `maxBackoff`, LISTENs to its channels again and says `Reconnected`.
 class Listener private (
-  private val commands: Channel[ListenCommand],
-  private val finished: Channel[unit],
-  private val thread: Thread[unit],
-  private val lost: AtomicCell[long],
-  // The events, closed once the listener is closed and every event before is received. For a
-  // listener made by `toActor`, they go to the actor instead and this is not for the program.
-  val events: Channel[ListenEvent]
+    private val commands: Channel[ListenCommand],
+    private val finished: Channel[unit],
+    private val thread: Thread[unit],
+    private val lost: AtomicCell[long],
+    // The events, closed once the listener is closed and every event before is received. For a
+    // listener made by `toActor`, they go to the actor instead and this is not for the program.
+    val events: Channel[ListenEvent],
 ): Sendable
   // LISTENs to `channel` as well, from now on. The name is used as it is written, quoted, so
   // `orders` and `Orders` are two channels; an empty name, or one holding a NUL, fails with
@@ -95,7 +95,7 @@ object Listener
       channels: Vector[string],
       capacity: int = 1024,
       minBackoff: Duration = millis(100),
-      maxBackoff: Duration = seconds(30)
+      maxBackoff: Duration = seconds(30),
   ) -> Result[Listener, PgError] = started(config, channels, capacity, minBackoff, maxBackoff)
 
   // A listener that delivers each event to `actor` as the message `make(event, ack)`. The actor
@@ -113,7 +113,7 @@ object Listener
       window: int = 16,
       capacity: int = 1024,
       minBackoff: Duration = millis(100),
-      maxBackoff: Duration = seconds(30)
+      maxBackoff: Duration = seconds(30),
   ) -> Result[Listener, PgError]
     val listener = started(config, channels, capacity, minBackoff, maxBackoff)?
     val events = listener.events
@@ -127,7 +127,7 @@ object Listener
       channels: Vector[string],
       capacity: int,
       minBackoff: Duration,
-      maxBackoff: Duration
+      maxBackoff: Duration,
   ) -> Result[Listener, PgError]
     for c in channels
       checked(c)?
@@ -138,7 +138,8 @@ object Listener
     val lost = AtomicCell[long](0)
     val ready = Channel[Result[unit, PgError]](1)
     val thread = spawn(() ->
-      ListenLoop(config, channels.distinct, commands, events, size, lost, minBackoff, maxBackoff).run(ready)
+      ListenLoop(config, channels.distinct, commands, events, size, lost, minBackoff, maxBackoff)
+        .run(ready)
       events.close()
       finished.close())
     ready.receive() match
@@ -159,12 +160,13 @@ private forward[M: Sendable](
     events: Channel[ListenEvent],
     actor: ActorRef[M],
     make: @sendable (ListenEvent, ActorRef[unit]) -> M,
-    window: int
+    window: int,
 )
   val ended = actor.ended().map(_ -> false)
   val waiting = Deque[Future[bool]]()
   for event in events
-    if waiting.size >= window and not Future.first([waiting.removeHead(), ended]).await() then return
+    if waiting.size >= window and not Future.first([waiting.removeHead(), ended]).await()
+      return
     waiting.append(actor.ask(r -> make(event, r), AckTimeout).map(r -> not (r is Err(Ended))))
 
 // What a listener's thread is asked to do.
@@ -196,7 +198,7 @@ private notificationOf(m: Message) -> Notification
 private catcher(
     caught: AtomicCell[Vector[Notification]],
     overflow: AtomicCell[long],
-    capacity: int
+    capacity: int,
 ) -> @sendable (Notification) -> unit = n ->
   if caught.load().length < capacity then
     _ = caught.update(v -> v :+ n)
@@ -212,7 +214,7 @@ private class ListenLoop(
     private val capacity: int,
     private val lost: AtomicCell[long],
     private val minBackoff: Duration,
-    private val maxBackoff: Duration
+    private val maxBackoff: Duration,
 )
   // Notifications the connection read while it ran a LISTEN or UNLISTEN, delivered after it, and how
   // many did not fit.
@@ -284,7 +286,8 @@ private class ListenLoop(
     val sql = (if adding then "listen " else "unlisten ") + quotedName(name)
     val answer = if conn is Some(c) then statement(c, sql) else Ok(())
     if answer.isOk
-      names = if adding then (if names.contains(name) then names else names :+ name) else names.filter(n -> n != name)
+      names = if adding then (if names.contains(name) then names
+        else names :+ name) else names.filter(n -> n != name)
     answer
 
   // Runs `sql` on `c` and delivers what it caught. Where `c` broke, the listener reconnects and the
@@ -370,7 +373,12 @@ private class ListenLoop(
 
   // The next event held back, if any.
   private next() -> Option[ListenEvent] =
-    if not pending.isEmpty then Some(pending(0)) elif unsent > 0 then Some(Dropped(unsent)) else None
+    if not pending.isEmpty
+      Some(pending(0))
+    elif unsent > 0
+      Some(Dropped(unsent))
+    else
+      None
 
   // The event `next` answered was delivered.
   private delivered()

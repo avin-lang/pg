@@ -11,7 +11,7 @@ import avin.threads.{
   PoolError,
   QueueFull,
   Thread,
-  spawn
+  spawn,
 }
 
 import avin.time.{Duration, monotonic, seconds}
@@ -44,14 +44,18 @@ class PgPool(
     private val pool: Pool[Connection, PgError],
     private val stop: Channel[unit],
     private val keeper: Option[Thread[unit]],
-    private val tracer: Option[PoolTracer] = None
+    private val tracer: Option[PoolTracer] = None,
 ): Sendable
   // Runs `f` with a connection lent to it, waiting for one for at most the pool's `acquireTimeout`,
   // or until the calling thread's deadline, and answers what `f` answers.
-  use[R: Sendable](@isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError] = leased(None, f)
+  use[R: Sendable](@isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError] =
+    leased(None, f)
 
   // `use(f)`, waiting for a connection for at most `timeout`.
-  use[R: Sendable](timeout: Duration, @isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError] =
+  use[R: Sendable](
+      timeout: Duration,
+      @isolating f: (Connection) -> Result[R, PgError],
+  ) -> Result[R, PgError] =
     leased(Some(timeout), f)
 
   // Runs `f` in a transaction on a pooled connection (`Connection.transaction`).
@@ -59,10 +63,12 @@ class PgPool(
     leased(None, c -> c.transaction(f))
 
   // The rows `sql` returns, run on a pooled connection.
-  query(sql: string, params: ToPg*) -> Result[Vector[Row], PgError] = leased(None, c -> c.query(sql, params*))
+  query(sql: string, params: ToPg*) -> Result[Vector[Row], PgError] =
+    leased(None, c -> c.query(sql, params*))
 
   // Runs `sql` on a pooled connection and answers how many rows it touched.
-  execute(sql: string, params: ToPg*) -> Result[long, PgError] = leased(None, c -> c.execute(sql, params*))
+  execute(sql: string, params: ToPg*) -> Result[long, PgError] =
+    leased(None, c -> c.execute(sql, params*))
 
   // Lends a connection to `f`, waiting for at most `timeout`, or the pool's `acquireTimeout` where it
   // is `None`. Where the calling thread's deadline has already passed, nothing is asked of the pool, no
@@ -70,7 +76,7 @@ class PgPool(
   // the wait.
   private leased[R: Sendable](
       timeout: Option[Duration],
-      @isolating f: (Connection) -> Result[R, PgError]
+      @isolating f: (Connection) -> Result[R, PgError],
   ) -> Result[R, PgError]
     beforeDeadline()?
     tracer match
@@ -79,7 +85,7 @@ class PgPool(
 
   private leaseFor[R: Sendable](
       timeout: Option[Duration],
-      @isolating f: (Lease[Connection]) -> R
+      @isolating f: (Lease[Connection]) -> R,
   ) -> Result[R, PoolError[PgError]] = timeout match
     Some(d) -> pool.lease(d, f)
     None -> pool.lease(f)
@@ -89,7 +95,7 @@ class PgPool(
   private tracedLease[R: Sendable](
       t: PoolTracer,
       timeout: Option[Duration],
-      @isolating f: (Connection) -> Result[R, PgError]
+      @isolating f: (Connection) -> Result[R, PgError],
   ) -> Result[R, PgError]
     val id = currentRequestId()
     val span = t.acquireStart()
@@ -135,7 +141,7 @@ class PgPool(
       c.timeouts,
       c.rejected,
       c.created,
-      c.destroyed
+      c.destroyed,
     )
 
   // Closes the pool: its health check stops, idle connections are closed now, and lent ones as they
@@ -161,7 +167,7 @@ data PgPoolStats(
     timeouts: long,
     rejected: long,
     created: long,
-    destroyed: long
+    destroyed: long,
 )
 
 object PgPool
@@ -178,22 +184,20 @@ object PgPool
       maxWaiting: Option[int] = None,
       pingAfter: Option[Duration] = Some(seconds(1)),
       pingTimeout: Duration = seconds(5),
-      healthCheck: Option[Duration] = Some(seconds(60))
-  ) -> Result[PgPool, PgError] = Ok(
-    PgPool.of(
-      PgConfig.parse(url)?,
-      maxSize,
-      minIdle,
-      idleTimeout,
-      acquireTimeout,
-      maxLifetime,
-      jitter,
-      maxWaiting,
-      pingAfter,
-      pingTimeout,
-      healthCheck
-    )
-  )
+      healthCheck: Option[Duration] = Some(seconds(60)),
+  ) -> Result[PgPool, PgError] = Ok(PgPool.of(
+    PgConfig.parse(url)?,
+    maxSize,
+    minIdle,
+    idleTimeout,
+    acquireTimeout,
+    maxLifetime,
+    jitter,
+    maxWaiting,
+    pingAfter,
+    pingTimeout,
+    healthCheck,
+  ))
 
   // A pool of connections made with `config`.
   of(
@@ -207,7 +211,7 @@ object PgPool
       maxWaiting: Option[int] = None,
       pingAfter: Option[Duration] = Some(seconds(1)),
       pingTimeout: Duration = seconds(5),
-      healthCheck: Option[Duration] = Some(seconds(60))
+      healthCheck: Option[Duration] = Some(seconds(60)),
   ) -> PgPool
     val pool = Pool[Connection, PgError](
       () -> connect(config),
@@ -219,7 +223,7 @@ object PgPool
       acquireTimeout = acquireTimeout,
       maxLifetime = maxLifetime,
       jitter = jitter,
-      maxWaiting = maxWaiting
+      maxWaiting = maxWaiting,
     )
     val stop = Channel[unit]()
     val keeper = healthCheck.map(every -> spawn(() -> keep(pool, stop, every)))
@@ -248,7 +252,10 @@ private discard(c: Connection)
 // Runs `f` with the lent connection, then readies the connection for the pool: a broken one is
 // marked so the pool lets it go, and one left in a transaction is rolled back. It runs when `f` is
 // cancelled too.
-private lent[R](l: Lease[Connection], @isolating f: (Connection) -> Result[R, PgError]) -> Result[R, PgError]
+private lent[R](
+    l: Lease[Connection],
+    @isolating f: (Connection) -> Result[R, PgError],
+) -> Result[R, PgError]
   defer handBack(l)
   f(l.resource)
 
@@ -257,7 +264,9 @@ private handBack(l: Lease[Connection])
   if c.isBroken or c.isClosed then l.markBroken()
   elif c.reset().isErr then l.markBroken()
 
-private flattened[R](r: Result[Result[R, PgError], PoolError[PgError]]) -> Result[R, PgError] = r match
+private flattened[R](
+    r: Result[Result[R, PgError], PoolError[PgError]]
+) -> Result[R, PgError] = r match
   Ok(inner) -> inner
   Err(e) -> Err(poolFailure(e))
 

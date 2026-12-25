@@ -9,7 +9,10 @@ import dev.avinlang.pg
 import dev.avinlang.pg.{Config, Connection, PgError, PgPool, PoolClosed, PoolTimedOut, Server}
 
 // A pool on the test server, or `None` where the test is skipped.
-private testPool(maxSize: int, options: string = "sslmode=disable") -> Option[Result[PgPool, PgError]] =
+private testPool(
+    maxSize: int,
+    options: string = "sslmode=disable",
+) -> Option[Result[PgPool, PgError]] =
   testUrl(options).map(u -> PgPool.open(u, maxSize = maxSize, acquireTimeout = Some(millis(20000))))
 
 // The backend serving the pooled connection `db` lends next.
@@ -18,7 +21,7 @@ private pidOf(db: PgPool) -> Result[int, PgError] = db.use(c -> Ok(c.backendPid)
 // `rounds` queries on connections from `db`, each checked, answering the backend each ran on.
 private roundsOf(db: PgPool, t: int, rounds: int) -> Result[Vector[int], PgError]
   var pids: Vector[int] = []
-  for i in 0 ..< rounds
+  for i in 0..<rounds
     val (sum, pid) = db.use(c ->
       val sum = c.queryValue[long]("select $1::int8 + $2::int8", t, i)?
       Ok((sum, c.backendPid)))?
@@ -34,7 +37,7 @@ concurrentLoad() -> Result[unit, PgError]
   val threads = 24
   val rounds = 10
   val answers = scope(s ->
-    val started = (0 ..< threads).map(t -> s.spawn(() -> roundsOf(db, t, rounds)))
+    val started = (0..<threads).map(t -> s.spawn(() -> roundsOf(db, t, rounds)))
     started.map(th -> th.join()))
   var pids: Vector[int] = []
   for a in answers
@@ -57,8 +60,14 @@ pooledStatements() -> Result[unit, PgError]
   db.execute("drop table if exists pool_items")?
   db.execute("create table pool_items (n int, label text)")?
   assertEq(
-    db.execute("insert into pool_items values ($1, $2), ($3, $4)", 1, "one", 2, None: Option[string]),
-    Ok(long(2))
+    db.execute(
+        "insert into pool_items values ($1, $2), ($3, $4)",
+        1,
+        "one",
+        2,
+        None: Option[string],
+    ),
+    Ok(long(2)),
   )
   val rows = db.query("select label from pool_items where n >= $1 order by n", 1)?
   assertEq(rows.map(r -> r.get[Option[string]]("label")), [Ok(Some("one")), Ok(None)])
@@ -129,7 +138,9 @@ returnedMidTransaction() -> Result[unit, PgError]
   assertEq(db.use(c -> c.queryValue[long]("select count(*) from pool_dirty")), Ok(long(0)))
   // Inside nested savepoints, and inside one a failed statement aborted, alike.
   _ = db.use(c ->
-    c.simpleQuery("begin; insert into pool_dirty values (2); savepoint a; insert into pool_dirty values (3)")?
+    c.simpleQuery(
+      "begin; insert into pool_dirty values (2); savepoint a; insert into pool_dirty values (3)"
+    )?
     c.query("select 1 / 0"))
   assertEq(db.use(c -> Ok((c.backendPid, c.inTransaction))), Ok((pid, false)))
   assertEq(db.use(c -> c.queryValue[long]("select count(*) from pool_dirty")), Ok(long(0)))

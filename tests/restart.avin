@@ -27,7 +27,9 @@ endedBetween() -> Result[unit, PgError]
       _ -> assert(false, "not NotSent(Server)")
     assert(r.err.get.safeToRetry)
     assertEq(r.err.get.code, Some("57P01"))
-    assert(r.err.get.message.startsWith("the statement was not sent: the server answered FATAL 57P01"))
+    assert(
+      r.err.get.message.startsWith("the statement was not sent: the server answered FATAL 57P01")
+    )
     assert(c.isBroken)
     // Every way in answers the same before sending anything.
     assertEq(c.simpleQuery("select 1").err, Some(Closed))
@@ -36,7 +38,7 @@ endedBetween() -> Result[unit, PgError]
 
 @test("a server that hung up between statements: NotSent, its Io failure inside, for every kind of request")
 hungUpBetween() -> Result[unit, PgError]
-  for kind in 0 ..< 4
+  for kind in 0..<4
     connectTo([ReadUntyped, Send(started), HangUp], use = c ->
       sleep(millis(200))
       val r = kind match
@@ -51,7 +53,9 @@ hungUpBetween() -> Result[unit, PgError]
       Ok(()))?
   Ok(())
 
-@test("a server that hangs up once it has the statement: Io, not safe to retry, since it may have run")
+@test(
+  "a server that hangs up once it has the statement: Io, not safe to retry, since it may have run"
+)
 hungUpAfterSending() -> Result[unit, PgError]
   connectTo([ReadUntyped, Send(started), ReadTyped, HangUp], use = c ->
     val r = c.simpleQuery("update accounts set balance = balance - 10")
@@ -105,7 +109,9 @@ poolDropsEnded() -> Result[unit, PgError]
   assertEq((outcome.2, outcome.3), (long(1), long(1)))
   Ok(())
 
-@test("a pool never runs a statement again by itself: one cut off after it was sent fails as it failed")
+@test(
+  "a pool never runs a statement again by itself: one cut off after it was sent fails as it failed"
+)
 poolNeverRetries() -> Result[unit, PgError]
   val outcome = withServer([ReadUntyped, Send(started), ReadTyped, HangUp], port ->
     val db = PgPool.of(config(port), healthCheck = None)
@@ -123,7 +129,10 @@ poolNeverRetries() -> Result[unit, PgError]
 
 @test("a pool that cannot connect fails NotSent, and a refusal that will not pass answers as it is")
 poolConnectFailures() -> Result[unit, PgError]
-  val refused = PgPool.of(PgConfig(host = "127.0.0.1", port = 1, sslMode = pg.SslMode.Disable), healthCheck = None)
+  val refused = PgPool.of(
+    PgConfig(host = "127.0.0.1", port = 1, sslMode = pg.SslMode.Disable),
+    healthCheck = None,
+  )
   val r = refused.query("select 1")
   r match
     Err(NotSent(Io(_))) -> ()
@@ -152,12 +161,13 @@ poolConnectFailures() -> Result[unit, PgError]
 // The second test server's URL and directory, `PG_TEST_URL2` and `PG_TEST_DIR2`, or `None`, saying
 // the test is skipped, where either is not set. Its tests stop and start it, so it is a server of
 // their own.
-secondServer() -> Option[(string, string)] = (process.env("PG_TEST_URL2"), process.env("PG_TEST_DIR2")) match
+secondServer() -> Option[(string, string)] = (
+  process.env("PG_TEST_URL2"),
+  process.env("PG_TEST_DIR2"),
+) match
   (Some(u), Some(d)) -> Some((u, d))
   _ ->
-    println(
-      "skipped: PG_TEST_URL2 and PG_TEST_DIR2 name a second server, `PG_TEST_PORT=<port> scripts/test-db.zsh start <dir>`"
-    )
+    println("skipped: PG_TEST_URL2 and PG_TEST_DIR2 name a second server, `PG_TEST_PORT=<port> scripts/test-db.zsh start <dir>`")
     None
 
 // Stops or starts the server in `dir`.
@@ -171,12 +181,12 @@ poolSurvivesRestart() -> Result[unit, PgError]
     Some(s) -> s
     None -> return Ok(())
   for pingAfter in [None, Some(millis(1))]
-    val db = PgPool.open(url + "?sslmode=disable", maxSize = 4, pingAfter = pingAfter, healthCheck = None)?
+    val db =
+      PgPool.open(url + "?sslmode=disable", maxSize = 4, pingAfter = pingAfter, healthCheck = None)?
     // Four connections at once, so the pool holds four.
     val before = scope(s ->
-      val threads = (0 ..< 4).map(
-        _ -> s.spawn(() -> db.use(c -> c.queryValue[int]("select pg_backend_pid() from pg_sleep(0.3)")))
-      )
+      val threads = (0..<4).map(_ ->
+        s.spawn(() -> db.use(c -> c.queryValue[int]("select pg_backend_pid() from pg_sleep(0.3)"))))
       threads.map(t -> t.join()))
     assert(before.forall(r -> r.isOk))
     assertEq(db.stats().idle, 4)
@@ -184,7 +194,7 @@ poolSurvivesRestart() -> Result[unit, PgError]
     serverAction("stop", dir)
     // The server down: every caller fails, and each failure is safe to run again.
     val down = scope(s ->
-      val threads = (0 ..< 20).map(_ -> s.spawn(() -> db.query("select 1")))
+      val threads = (0..<20).map(_ -> s.spawn(() -> db.query("select 1")))
       threads.map(t -> t.join()))
     assert(down.forall(r -> r.isErr and r.err.get.safeToRetry))
     // The connection held through the shutdown heard the server end it.
@@ -195,7 +205,8 @@ poolSurvivesRestart() -> Result[unit, PgError]
     serverAction("start", dir)
     // Back up: every caller is served, by connections made since.
     val after = scope(s ->
-      val threads = (0 ..< 100).map(_ -> s.spawn(() -> db.use(c -> c.queryValue[int]("select pg_backend_pid()"))))
+      val threads = (0..<100).map(_ ->
+        s.spawn(() -> db.use(c -> c.queryValue[int]("select pg_backend_pid()"))))
       threads.map(t -> t.join()))
     assert(after.forall(r -> r.isOk))
     val old = before.map(r -> r.ok.get)
